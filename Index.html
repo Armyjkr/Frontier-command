@@ -3,36 +3,56 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Frontier Command // Tactical Map v0.1</title>
+  <title>Frontier Command // Tactical Map v0.2</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://unpkg.com/h3-js@4.1.0/dist/h3-js.umd.js"></script>
+  <!-- Firebase Compat SDKs -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <style>
     :root {
       --bg: #080c12;
-      --panel: rgba(12, 18, 28, 0.92);
+      --panel: rgba(12, 18, 28, 0.94);
       --cyan: #00f0ff;
       --amber: #ffaa00;
       --red: #ff3b3b;
       --green: #00ff88;
+      --magenta: #d946ef;
       --border: rgba(0, 240, 255, 0.35);
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Courier New', monospace; }
     body, html { height: 100%; background: var(--bg); color: #e2f1ff; overflow: hidden; }
     #map { height: 100%; width: 100%; z-index: 1; background: #06090e; }
-    /* Dark Tactical Map Filter */
     .leaflet-tile-pane { filter: invert(100%) hue-rotate(180deg) brightness(88%) contrast(115%) saturate(60%); }
+
+    /* Callsign / Syndicate Login Overlay */
+    #login-modal {
+      position: fixed; inset: 0; z-index: 2000; background: rgba(5, 8, 14, 0.96);
+      display: flex; align-items: center; justify-content: center; padding: 20px;
+    }
+    .modal-box {
+      background: var(--panel); border: 1px solid var(--cyan); border-radius: 8px;
+      padding: 20px; max-width: 360px; width: 100%; display: flex; flex-direction: column; gap: 12px;
+    }
+    .modal-box h2 { color: var(--cyan); font-size: 16px; letter-spacing: 1px; }
+    .modal-box label { font-size: 11px; color: #94a3b8; display: block; margin-bottom: 4px; }
+    .modal-box input {
+      width: 100%; padding: 8px 10px; background: #05080f; border: 1px solid var(--border);
+      color: #fff; border-radius: 4px; font-size: 13px; text-transform: uppercase;
+    }
 
     /* HUD Top Bar */
     #hud-top {
       position: fixed; top: 10px; left: 10px; right: 10px; z-index: 1000;
       background: var(--panel); border: 1px solid var(--border); border-radius: 6px;
       padding: 10px 14px; display: flex; justify-content: space-between; align-items: center;
-      box-shadow: 0 0 18px rgba(0, 240, 255, 0.15); font-size: 13px;
+      box-shadow: 0 0 18px rgba(0, 240, 255, 0.15); font-size: 12px; gap: 8px;
     }
-    .stat-group { display: flex; gap: 14px; flex-wrap: wrap; }
+    .stat-group { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
     .stat span { color: var(--cyan); font-weight: bold; }
     .stat.amber span { color: var(--amber); }
+    .stat.green span { color: var(--green); }
 
     /* Bottom Action Drawer */
     #hud-bottom {
@@ -40,11 +60,11 @@
       background: var(--panel); border: 1px solid var(--border); border-radius: 6px;
       padding: 12px; display: flex; flex-direction: column; gap: 8px;
     }
-    #sector-info { font-size: 13px; line-height: 1.4; }
+    #sector-info { font-size: 12px; line-height: 1.4; }
     .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
     button {
       background: rgba(0, 240, 255, 0.12); color: var(--cyan); border: 1px solid var(--cyan);
-      padding: 8px 12px; border-radius: 4px; font-weight: bold; cursor: pointer; font-size: 12px;
+      padding: 8px 10px; border-radius: 4px; font-weight: bold; cursor: pointer; font-size: 11px;
       text-transform: uppercase;
     }
     button:hover { background: rgba(0, 240, 255, 0.25); }
@@ -54,59 +74,89 @@
 
     /* Ticker Log */
     #log {
-      position: fixed; top: 62px; left: 10px; z-index: 999;
-      background: rgba(8, 12, 18, 0.82); border-left: 2px solid var(--cyan);
-      padding: 6px 10px; font-size: 11px; max-width: 320px; pointer-events: none;
+      position: fixed; top: 64px; left: 10px; z-index: 999;
+      background: rgba(8, 12, 18, 0.85); border-left: 2px solid var(--cyan);
+      padding: 6px 10px; font-size: 11px; max-width: 340px; pointer-events: none;
     }
   </style>
 </head>
 <body>
 
+  <!-- Commander Setup Modal -->
+  <div id="login-modal">
+    <div class="modal-box">
+      <h2>// COMMANDER UPLINK</h2>
+      <div>
+        <label>CALLSIGN (E.G. TONY OR JOJO)</label>
+        <input id="input-callsign" type="text" placeholder="TONY" />
+      </div>
+      <div>
+        <label>SYNDICATE TAG (USE SAME TAG FOR CO-OP)</label>
+        <input id="input-syndicate" type="text" value="WARD-HQ" />
+      </div>
+      <button class="active" onclick="bootCommander()">ESTABLISH UPLINK</button>
+    </div>
+  </div>
+
   <div id="hud-top">
     <div class="stat-group">
-      <div class="stat">SYNDICATE: <span id="syndicate-tag">WARD-HQ</span></div>
-      <div class="stat amber">CREDITS: <span id="credits">1500</span></div>
-      <div class="stat">TIBERIUM: <span id="tiberium">250</span></div>
-      <div class="stat">SQUADS: <span id="squads">3</span></div>
+      <div class="stat green">CMD: <span id="callsign-tag">--</span></div>
+      <div class="stat">SYND: <span id="syndicate-tag">WARD-HQ</span></div>
+      <div class="stat amber">CR: <span id="credits">1500</span></div>
+      <div class="stat">TIB: <span id="tiberium">250</span></div>
+      <div class="stat">SQD: <span id="squads">3</span></div>
     </div>
     <button id="sim-toggle" class="active" onclick="toggleSimMode()">SIM-WALK: ON</button>
   </div>
 
-  <div id="log">System online. Click map to move in SIM-WALK mode, or found your Citadel.</div>
+  <div id="log">Awaiting Commander uplink...</div>
   <div id="map"></div>
 
   <div id="hud-bottom">
     <div id="sector-info">Select any hex on the map to inspect sector intel.</div>
-    <div class="btn-row" id="action-buttons">
-      <button class="amber" onclick="foundCitadel()">Found Home Citadel (Here)</button>
-      <button onclick="trainSquad()">Train Strike Squad (300 CR)</button>
-      <button onclick="collectIncome()">Harvest Territory Yield</button>
-    </div>
+    <div class="btn-row" id="action-buttons"></div>
   </div>
 
   <script>
-    // Default start coordinates (Antioch, CA fallback until GPS locks)
-    let playerPos = { lat: 38.0049, lng: -121.8058 };
-    let simMode = true;
-    let selectedHex = null;
-    const H3_RES = 9; // ~175m hex edge (neighborhood block scale)
-
-    // Local Game State (persists in localStorage; ready for Firebase sync in v0.2)
-    let state = JSON.parse(localStorage.getItem('fc_state_v1')) || {
-      syndicate: 'WARD-HQ',
-      credits: 1500,
-      tiberium: 250,
-      squads: 3,
-      citadelHex: null,
-      hexes: {} // { h3Index: { owner: 'WARD-HQ' | 'NPC', npcPower: number, resource: string, tier: number } }
+    // =========================================================================
+    // 1. FIREBASE CONFIGURATION (ward-family-recipes)
+    // =========================================================================
+    const firebaseConfig = {
+      apiKey: "AIzaSyCbrL4w46dSvcqk4bVnR4299HxW65lRS6E",
+      authDomain: "ward-family-recipes.firebaseapp.com",
+      databaseURL: "https://ward-family-recipes-default-rtdb.firebaseio.com",
+      projectId: "ward-family-recipes",
+      storageBucket: "ward-family-recipes.firebasestorage.app",
+      messagingSenderId: "1062030521566",
+      appId: "1:1062030521566:web:ef1e9daf50c41cc29c3e4f",
+      measurementId: "G-6KX1M4NCG1"
     };
 
-    function saveState() {
-      localStorage.setItem('fc_state_v1', JSON.stringify(state));
-      updateHUD();
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+    const rootRef = db.ref('frontierCommand');
+
+    // =========================================================================
+    // 2. STATE & MAP INITIALIZATION
+    // =========================================================================
+    let playerPos = { lat: 38.0049, lng: -121.8058 }; // Antioch fallback
+    let simMode = true;
+    let selectedHex = null;
+    const H3_RES = 9; // ~175m neighborhood hexes
+
+    let callsign = localStorage.getItem('fc_callsign') || '';
+    let syndicate = localStorage.getItem('fc_syndicate') || 'WARD-HQ';
+
+    // Synced from Firebase
+    let syndicateData = { credits: 1500, tiberium: 250, squads: 3, citadelHex: null };
+    let worldHexes = {};
+    let livePlayers = {};
+
+    if (callsign) {
+      document.getElementById('input-callsign').value = callsign;
+      document.getElementById('input-syndicate').value = syndicate;
     }
 
-    // Initialize Leaflet Map
     const map = L.map('map', { zoomControl: false }).setView([playerPos.lat, playerPos.lng], 15);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
@@ -114,54 +164,138 @@
     }).addTo(map);
 
     const hexLayer = L.layerGroup().addTo(map);
+    const squadLayer = L.layerGroup().addTo(map);
     const playerMarker = L.circleMarker([playerPos.lat, playerPos.lng], {
-      radius: 8, color: '#00f0ff', fillColor: '#00f0ff', fillOpacity: 0.9
+      radius: 8, color: '#00f0ff', fillColor: '#00f0ff', fillOpacity: 0.95
     }).addTo(map);
 
-    // Deterministic procedural NPC generator for surrounding hexes
-    function ensureHexData(h3Index) {
-      if (!state.hexes[h3Index]) {
-        let hash = 0;
-        for (let i = 0; i < h3Index.length; i++) hash = ((hash << 5) - hash) + h3Index.charCodeAt(i);
-        const power = (Math.abs(hash) % 4) + 1; // NPC Tier 1-4
-        const resources = ['Tiberium Vein', 'Vespene Vent', 'Salvage Yard', 'Black Market Node'];
-        state.hexes[h3Index] = {
-          owner: 'NPC',
-          npcPower: power,
-          resource: resources[Math.abs(hash) % resources.length],
-          tier: 1
-        };
-      }
-      return state.hexes[h3Index];
+    // =========================================================================
+    // 3. FIREBASE REALTIME LISTENERS
+    // =========================================================================
+    function bootCommander() {
+      const cInput = document.getElementById('input-callsign').value.trim().toUpperCase();
+      const sInput = document.getElementById('input-syndicate').value.trim().toUpperCase();
+      if (!cInput || !sInput) return alert('Enter both Callsign and Syndicate Tag.');
+
+      callsign = cInput;
+      syndicate = sInput;
+      localStorage.setItem('fc_callsign', callsign);
+      localStorage.setItem('fc_syndicate', syndicate);
+
+      document.getElementById('callsign-tag').textContent = callsign;
+      document.getElementById('syndicate-tag').textContent = syndicate;
+      document.getElementById('login-modal').style.display = 'none';
+
+      startRealtimeSync();
+      broadcastPosition();
+      log(`Uplink established for ${callsign} [${syndicate}].`);
+    }
+
+    function startRealtimeSync() {
+      const syndRef = rootRef.child(`syndicates/${syndicate}`);
+
+      // Initialize syndicate bank if brand new
+      syndRef.once('value', (snap) => {
+        if (!snap.exists()) {
+          syndRef.set({ credits: 1500, tiberium: 250, squads: 3, citadelHex: null });
+        }
+      });
+
+      // Listen to shared syndicate resources & Citadel
+      syndRef.on('value', (snap) => {
+        if (snap.exists()) {
+          syndicateData = snap.val();
+          updateHUD();
+          renderGrid();
+          if (selectedHex) selectHex(selectedHex);
+        }
+      });
+
+      // Listen to global hex ownership changes
+      rootRef.child('world/hexes').on('value', (snap) => {
+        worldHexes = snap.val() || {};
+        renderGrid();
+        if (selectedHex) selectHex(selectedHex);
+      });
+
+      // Listen to live allied & rival player markers
+      rootRef.child('players').on('value', (snap) => {
+        livePlayers = snap.val() || {};
+        renderPlayers();
+      });
+
+      // Listen to global tactical ticker
+      rootRef.child('feed').limitToLast(1).on('child_added', (snap) => {
+        const event = snap.val();
+        if (event && event.msg) log(event.msg);
+      });
+    }
+
+    function pushFeed(msg) {
+      rootRef.child('feed').push({ msg, ts: Date.now() });
+    }
+
+    function broadcastPosition() {
+      if (!callsign) return;
+      rootRef.child(`players/${callsign}`).set({
+        callsign,
+        syndicate,
+        lat: playerPos.lat,
+        lng: playerPos.lng,
+        updatedAt: Date.now()
+      });
+    }
+
+    // =========================================================================
+    // 4. DETERMINISTIC NPC SEED + RENDERING
+    // =========================================================================
+    function getHexInfo(h3Index) {
+      if (worldHexes[h3Index]) return worldHexes[h3Index];
+      let hash = 0;
+      for (let i = 0; i < h3Index.length; i++) hash = ((hash << 5) - hash) + h3Index.charCodeAt(i);
+      const power = (Math.abs(hash) % 4) + 1;
+      const resources = ['Tiberium Vein', 'Vespene Vent', 'Salvage Yard', 'Black Market Node'];
+      return {
+        owner: 'NPC',
+        npcPower: power,
+        resource: resources[Math.abs(hash) % resources.length],
+        isCitadel: false
+      };
     }
 
     function renderGrid() {
       hexLayer.clearLayers();
       const centerHex = h3.latLngToCell(playerPos.lat, playerPos.lng, H3_RES);
-      const nearbyHexes = h3.gridDisk(centerHex, 4); // 4-ring neighborhood radius
+      const nearbyHexes = h3.gridDisk(centerHex, 4);
 
       nearbyHexes.forEach(h3Index => {
-        const data = ensureHexData(h3Index);
+        const data = getHexInfo(h3Index);
         const boundary = h3.cellToBoundary(h3Index);
 
-        let color = '#ff3b3b'; // Hostile NPC default
-        let fillOpacity = 0.16;
+        let color = '#ff3b3b'; // Default NPC
+        let fillOpacity = 0.15;
 
-        if (h3Index === state.citadelHex) {
-          color = '#ffaa00'; // Protected Home Citadel
-          fillOpacity = 0.42;
-        } else if (data.owner === state.syndicate) {
-          color = '#00f0ff'; // Annexed Syndicate Turf
+        if (data.isCitadel && data.owner === syndicate) {
+          color = '#ffaa00'; // Our Protected Home Citadel
+          fillOpacity = 0.45;
+        } else if (data.isCitadel) {
+          color = '#d946ef'; // Rival Protected Home Citadel
+          fillOpacity = 0.45;
+        } else if (data.owner === syndicate) {
+          color = '#00f0ff'; // Friendly Syndicate Turf
+          fillOpacity = 0.28;
+        } else if (data.owner !== 'NPC') {
+          color = '#d946ef'; // Rival Player Frontier Turf
           fillOpacity = 0.28;
         }
 
         if (h3Index === selectedHex) fillOpacity += 0.2;
 
         const poly = L.polygon(boundary, {
-          color: color,
+          color,
           weight: h3Index === selectedHex ? 3 : 1.5,
           fillColor: color,
-          fillOpacity: fillOpacity
+          fillOpacity
         }).addTo(hexLayer);
 
         poly.on('click', (e) => {
@@ -171,22 +305,40 @@
       });
     }
 
+    function renderPlayers() {
+      squadLayer.clearLayers();
+      Object.values(livePlayers).forEach(p => {
+        if (p.callsign === callsign) return;
+        const isAlly = p.syndicate === syndicate;
+        L.circleMarker([p.lat, p.lng], {
+          radius: 7,
+          color: isAlly ? '#00ff88' : '#d946ef',
+          fillColor: isAlly ? '#00ff88' : '#d946ef',
+          fillOpacity: 0.9
+        })
+        .bindTooltip(`${p.callsign} [${p.syndicate}]`, { permanent: true, direction: 'top' })
+        .addTo(squadLayer);
+      });
+    }
+
+    // =========================================================================
+    // 5. SECTOR SELECTION & CO-OP / RIVAL ACTIONS
+    // =========================================================================
     function selectHex(h3Index) {
       selectedHex = h3Index;
-      const data = ensureHexData(h3Index);
+      const data = getHexInfo(h3Index);
       const playerHex = h3.latLngToCell(playerPos.lat, playerPos.lng, H3_RES);
       const onSite = (playerHex === h3Index);
-      const isCitadel = (h3Index === state.citadelHex);
 
-      let statusText = isCitadel
-        ? `<strong>[HOME CITADEL - SANCTUARY DOME]</strong> | Owner: ${state.syndicate} | Immune to Capture`
-        : `<strong>SECTOR ${h3Index.slice(-5).toUpperCase()}</strong> | Owner: ${data.owner} | Node: ${data.resource}`;
-
-      if (data.owner === 'NPC') {
-        statusText += ` | Garrison Power: ${data.npcPower} Squads ${onSite ? '⚡ [ON-SITE DROP BONUS]' : ''}`;
+      let info = `<strong>SECTOR ${h3Index.slice(-5).toUpperCase()}</strong> | Owner: <strong>${data.owner}</strong> | ${data.resource}`;
+      if (data.isCitadel) {
+        info += ` | 🛡️ <strong>SANCTUARY CITADEL (Capture-Proof)</strong>`;
+      } else if (data.owner !== syndicate) {
+        const defPower = data.owner === 'NPC' ? data.npcPower : (data.garrison || 2);
+        info += ` | Defense: ${defPower} Squads ${onSite ? '⚡ [ON-SITE DROP BONUS]' : ''}`;
       }
 
-      document.getElementById('sector-info').innerHTML = statusText;
+      document.getElementById('sector-info').innerHTML = info;
       renderActionButtons(h3Index, data, onSite);
       renderGrid();
     }
@@ -195,87 +347,104 @@
       const container = document.getElementById('action-buttons');
       let html = '';
 
-      if (!state.citadelHex) {
-        html += `<button class="amber" onclick="foundCitadel()">Found Home Citadel (Here)</button>`;
+      if (!syndicateData.citadelHex) {
+        html += `<button class="amber" onclick="foundCitadel()">Found Co-Op Citadel (Here)</button>`;
       }
 
-      if (data.owner === 'NPC' && state.citadelHex) {
+      // Attack NPC or Shrink Rival Frontier Hex (Cannot capture Citadels)
+      if (data.owner !== syndicate && !data.isCitadel && syndicateData.citadelHex) {
         const neighbors = h3.gridDisk(h3Index, 1);
-        const bordersFriendly = neighbors.some(n => state.hexes[n]?.owner === state.syndicate);
+        const bordersFriendly = neighbors.some(n => worldHexes[n]?.owner === syndicate);
         if (bordersFriendly) {
-          const reqSquads = onSite ? Math.max(1, data.npcPower - 1) : data.npcPower;
+          const baseDef = data.owner === 'NPC' ? data.npcPower : (data.garrison || 2);
+          const reqSquads = onSite ? Math.max(1, baseDef - 1) : baseDef;
+          const label = data.owner === 'NPC' ? 'Annex NPC Sector' : `Push Back ${data.owner}`;
           html += `<button class="red" onclick="assaultHex('${h3Index}', ${reqSquads}, ${onSite})">
-            ${onSite ? '⚡ Drop Pod Assault' : 'Dispatch Assault'} (${reqSquads} Squads)
+            ${onSite ? '⚡ Drop Pod:' : 'Dispatch:'} ${label} (${reqSquads} SQD)
           </button>`;
         } else {
-          html += `<button disabled style="opacity:0.4">Must Border Friendly Turf</button>`;
+          html += `<button disabled style="opacity:0.4">Must Border Syndicate Turf</button>`;
         }
       }
 
-      html += `<button onclick="trainSquad()">Train Strike Squad (300 CR)</button>`;
-      html += `<button onclick="collectIncome()">Harvest Territory Yield</button>`;
+      html += `<button onclick="trainSquad()">Train Squad (300 CR)</button>`;
+      html += `<button onclick="collectIncome()">Harvest Territory</button>`;
       container.innerHTML = html;
     }
 
     function foundCitadel() {
-      if (state.citadelHex) return log('Home Citadel already established.');
+      if (syndicateData.citadelHex) return log('Syndicate Citadel already exists.');
       const currentHex = h3.latLngToCell(playerPos.lat, playerPos.lng, H3_RES);
-      state.citadelHex = currentHex;
-      state.hexes[currentHex] = {
-        owner: state.syndicate,
-        npcPower: 0,
+      rootRef.child(`syndicates/${syndicate}/citadelHex`).set(currentHex);
+      rootRef.child(`world/hexes/${currentHex}`).set({
+        owner: syndicate,
+        isCitadel: true,
         resource: 'Command Citadel Core',
-        tier: 1
-      };
-      log('Home Citadel established! Sanctuary Dome active. Conquer bordering hexes to expand.');
-      saveState();
-      selectHex(currentHex);
+        garrison: 99
+      });
+      pushFeed(`${callsign} established [${syndicate}] Home Citadel!`);
     }
 
     function assaultHex(h3Index, reqSquads, onSite) {
-      if (state.squads < reqSquads) {
-        return log(`Insufficient squads! Need ${reqSquads} squads to breach sector.`);
+      if (syndicateData.squads < reqSquads) {
+        return log(`Need ${reqSquads} squads in Syndicate pool.`);
       }
-      state.squads -= reqSquads;
-      state.hexes[h3Index].owner = state.syndicate;
-      state.hexes[h3Index].npcPower = 0;
-      state.credits += onSite ? 400 : 250;
-      log(`Sector annexed! Territory expanded. ${onSite ? '(+150 CR On-Site Drop Bonus)' : ''}`);
-      saveState();
-      selectHex(h3Index);
+      const prevOwner = getHexInfo(h3Index).owner;
+      const reward = onSite ? 400 : 250;
+
+      rootRef.child(`syndicates/${syndicate}`).update({
+        squads: syndicateData.squads - reqSquads,
+        credits: syndicateData.credits + reward
+      });
+
+      rootRef.child(`world/hexes/${h3Index}`).set({
+        owner: syndicate,
+        isCitadel: false,
+        resource: getHexInfo(h3Index).resource,
+        garrison: 2
+      });
+
+      const actionWord = prevOwner === 'NPC' ? 'annexed neutral sector' : `pushed back ${prevOwner}'s border at`;
+      pushFeed(`${callsign} [${syndicate}] ${actionWord} ${h3Index.slice(-5).toUpperCase()}!`);
     }
 
     function trainSquad() {
-      if (state.credits < 300) return log('Need 300 Credits to train a Strike Squad.');
-      state.credits -= 300;
-      state.squads += 1;
-      log('Strike Squad deployed to Citadel staging bay.');
-      saveState();
+      if (syndicateData.credits < 300) return log('Need 300 Credits in Syndicate vault.');
+      rootRef.child(`syndicates/${syndicate}`).update({
+        credits: syndicateData.credits - 300,
+        squads: syndicateData.squads + 1
+      });
+      pushFeed(`${callsign} trained +1 Strike Squad for [${syndicate}].`);
     }
 
     function collectIncome() {
-      const ownedCount = Object.values(state.hexes).filter(h => h.owner === state.syndicate).length;
-      if (ownedCount === 0) return log('Found your Home Citadel first to generate yield.');
+      const ownedCount = Object.values(worldHexes).filter(h => h.owner === syndicate).length;
+      if (ownedCount === 0) return log('Found your Citadel first.');
       const crGain = ownedCount * 150;
       const tibGain = ownedCount * 40;
-      state.credits += crGain;
-      state.tiberium += tibGain;
-      log(`Harvested +${crGain} Credits & +${tibGain} Tiberium across ${ownedCount} controlled hexes.`);
-      saveState();
+      rootRef.child(`syndicates/${syndicate}`).update({
+        credits: syndicateData.credits + crGain,
+        tiberium: syndicateData.tiberium + tibGain
+      });
+      pushFeed(`${callsign} harvested +${crGain} CR & +${tibGain} TIB from ${ownedCount} sectors.`);
     }
 
+    // =========================================================================
+    // 6. GPS & SIM-WALK CONTROLS
+    // =========================================================================
     function toggleSimMode() {
       simMode = !simMode;
       const btn = document.getElementById('sim-toggle');
       btn.textContent = simMode ? 'SIM-WALK: ON' : 'GPS: LIVE';
       btn.classList.toggle('active', simMode);
-      log(simMode ? 'Sim-Walk enabled: Tap anywhere on map to move.' : 'Live GPS tracking enabled.');
+      log(simMode ? 'Sim-Walk ON: Tap map to move.' : 'Live GPS ON.');
     }
 
     map.on('click', (e) => {
       if (!simMode) return;
       playerPos = { lat: e.latlng.lat, lng: e.latlng.lng };
       playerMarker.setLatLng([playerPos.lat, playerPos.lng]);
+      broadcastPosition();
       const hex = h3.latLngToCell(playerPos.lat, playerPos.lng, H3_RES);
       selectHex(hex);
     });
@@ -285,25 +454,22 @@
     }
 
     function updateHUD() {
-      document.getElementById('credits').textContent = state.credits;
-      document.getElementById('tiberium').textContent = state.tiberium;
-      document.getElementById('squads').textContent = state.squads;
+      document.getElementById('credits').textContent = syndicateData.credits;
+      document.getElementById('tiberium').textContent = syndicateData.tiberium;
+      document.getElementById('squads').textContent = syndicateData.squads;
     }
 
-    // Attempt real GPS lock on load
     if ('geolocation' in navigator) {
       navigator.geolocation.watchPosition((pos) => {
         if (!simMode) {
           playerPos = { lat: pos.coords.latitude, lng: pos.coords.longitude };
           playerMarker.setLatLng([playerPos.lat, playerPos.lng]);
           map.panTo([playerPos.lat, playerPos.lng]);
+          broadcastPosition();
           renderGrid();
         }
       }, null, { enableHighAccuracy: true });
     }
-
-    updateHUD();
-    renderGrid();
   </script>
 </body>
 </html>
