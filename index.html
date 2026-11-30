@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Frontier Command // Tactical Map v0.3.2</title>
+  <title>Frontier Command // Tactical Map v0.3.3</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://unpkg.com/h3-js@4.1.0/dist/h3-js.umd.js"></script>
@@ -100,7 +100,7 @@
 
   <div id="login-modal">
     <div class="modal-box">
-      <h2>// COMMANDER UPLINK v0.3.2</h2>
+      <h2>// COMMANDER UPLINK v0.3.3</h2>
       <div>
         <label>CALLSIGN (E.G. TONY OR JOJO)</label>
         <input id="input-callsign" type="text" placeholder="TONY" />
@@ -115,7 +115,7 @@
         <input id="input-syndicate" type="text" value="WARD-HQ" />
       </div>
       <div id="login-error"></div>
-      <button id="boot-btn" class="active" onclick="bootCommander()">ESTABLISH LIVE GPS UPLINK</button>
+      <button id="boot-btn" type="button" class="active">ESTABLISH LIVE GPS UPLINK</button>
     </div>
   </div>
 
@@ -129,9 +129,9 @@
       <div id="link-badge">⚡ COMMAND LINK +25%</div>
     </div>
     <div style="display:flex; gap:6px;">
-      <button onclick="centerOnMe()">📍 Center</button>
-      <button id="sim-toggle" onclick="toggleSimMode()">GPS: LIVE</button>
-      <button class="red" onclick="logoutCommander()">Logout</button>
+      <button type="button" onclick="centerOnMe()">📍 Center</button>
+      <button type="button" id="sim-toggle" onclick="toggleSimMode()">GPS: LIVE</button>
+      <button type="button" class="red" onclick="logoutCommander()">Logout</button>
     </div>
   </div>
 
@@ -144,6 +144,9 @@
   </div>
 
   <script>
+    const errBox = document.getElementById('login-error');
+    const bootBtn = document.getElementById('boot-btn');
+
     const firebaseConfig = {
       apiKey: "AIzaSyCbrL4w46dSvcqk4bVnR4299HxW65lRS6E",
       authDomain: "ward-family-recipes.firebaseapp.com",
@@ -155,9 +158,21 @@
       measurementId: "G-6KX1M4NCG1"
     };
 
-    firebase.initializeApp(firebaseConfig);
-    const db = firebase.database();
-    const rootRef = db.ref('frontierCommand');
+    let db = null;
+    let rootRef = null;
+
+    try {
+      if (typeof firebase === 'undefined') {
+        throw new Error('Firebase SDK failed to load. Check internet connection.');
+      }
+      if (!firebase.apps.length) {
+        firebase.initializeApp(firebaseConfig);
+      }
+      db = firebase.database();
+      rootRef = db.ref('frontierCommand');
+    } catch (initErr) {
+      errBox.textContent = 'BOOT ERROR: ' + initErr.message;
+    }
 
     let playerPos = null;
     let hasGpsLock = false;
@@ -198,32 +213,43 @@
       radius: 8, color: '#00f0ff', fillColor: '#00f0ff', fillOpacity: 0.95
     }).addTo(map);
 
-    // SHA-256 PIN Hashing (falls back cleanly if opened over non-HTTPS local file)
-    async function hashPin(callsignStr, pinStr) {
+    function hashPin(callsignStr, pinStr) {
       const raw = `${callsignStr}:${pinStr}:FC_SALT_2026`;
-      if (window.crypto && window.crypto.subtle) {
-        const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw));
-        return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+      let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+      for (let i = 0; i < raw.length; i++) {
+        const ch = raw.charCodeAt(i);
+        h1 = Math.imul(h1 ^ ch, 2654435761);
+        h2 = Math.imul(h2 ^ ch, 1597334677);
       }
-      let h = 0;
-      for (let i = 0; i < raw.length; i++) h = ((h << 5) - h) + raw.charCodeAt(i);
-      return `fb_${Math.abs(h)}`;
+      h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+      h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+      return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
+    }
+
+    function withTimeout(promise, ms) {
+      return Promise.race([
+        promise,
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Firebase timed out — check Database Rules.')), ms))
+      ]);
     }
 
     async function bootCommander() {
+      errBox.textContent = '';
+      if (!rootRef) {
+        errBox.textContent = 'Database not initialized. Reload page.';
+        return;
+      }
+
       const cInput = document.getElementById('input-callsign').value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
       const pInput = document.getElementById('input-pin').value.trim();
       const sInput = document.getElementById('input-syndicate').value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
-      const errBox = document.getElementById('login-error');
-      const bootBtn = document.getElementById('boot-btn');
 
-      errBox.textContent = '';
       if (!cInput || !sInput) {
         errBox.textContent = 'Enter both Callsign and Syndicate Tag.';
         return;
       }
       if (!/^\d{4,6}\$/.test(pInput)) {
-        errBox.textContent = 'PIN must be 4 to 6 digits.';
+        errBox.textContent = 'PIN must be 4 to 6 numbers (0-9).';
         return;
       }
 
@@ -231,5 +257,271 @@
       bootBtn.textContent = 'VERIFYING PIN...';
 
       try {
-        const pinHash = await hashPin(cInput, pInput);
-        const acctRef = rootRef.child
+        const pinHash = hashPin(cInput, pInput);
+        const acctRef = rootRef.child(`accounts/${cInput}`);
+        const snap = await withTimeout(acctRef.once('value'), 8000);
+
+        if (snap.exists()) {
+          const acct = snap.val();
+          if (acct.pinHash !== pinHash) {
+            errBox.textContent = 'ACCESS DENIED: Incorrect PIN for this Callsign.';
+            return;
+          }
+          await withTimeout(acctRef.update({ lastLogin: Date.now(), syndicate: sInput }), 8000);
+        } else {
+          await withTimeout(acctRef.set({
+            callsign: cInput,
+            pinHash: pinHash,
+            syndicate: sInput,
+            createdAt: Date.now(),
+            lastLogin: Date.now()
+          }), 8000);
+        }
+
+        callsign = cInput;
+        savedPin = pInput;
+        syndicate = sInput;
+        localStorage.setItem('fc_callsign', callsign);
+        localStorage.setItem('fc_pin', savedPin);
+        localStorage.setItem('fc_syndicate', syndicate);
+
+        document.getElementById('callsign-tag').textContent = callsign;
+        document.getElementById('syndicate-tag').textContent = syndicate;
+        document.getElementById('login-modal').style.display = 'none';
+
+        startGpsTracking();
+        startRealtimeSync();
+        log(`PIN verified. Uplink established for ${callsign} [${syndicate}].`);
+      } catch (e) {
+        errBox.textContent = 'ERROR: ' + (e.message || e);
+      } finally {
+        bootBtn.disabled = false;
+        bootBtn.textContent = 'ESTABLISH LIVE GPS UPLINK';
+      }
+    }
+
+    bootBtn.addEventListener('click', bootCommander);
+
+    function logoutCommander() {
+      localStorage.removeItem('fc_pin');
+      location.reload();
+    }
+
+    function startGpsTracking() {
+      if (!('geolocation' in navigator)) {
+        log('GPS unavailable on this device. Switching to Sim-Walk.');
+        enableSimFallback();
+        return;
+      }
+
+      navigator.geolocation.getCurrentPosition((pos) => {
+        applyNewPosition(pos.coords.latitude, pos.coords.longitude, true);
+        hasGpsLock = true;
+        log('Live GPS coordinates locked!');
+      }, () => {
+        log('GPS permission denied or timed out — tap SIM-WALK if on desktop.');
+        enableSimFallback();
+      }, { enableHighAccuracy: true, timeout: 10000 });
+
+      navigator.geolocation.watchPosition((pos) => {
+        if (!simMode) {
+          const firstFix = !hasGpsLock;
+          hasGpsLock = true;
+          applyNewPosition(pos.coords.latitude, pos.coords.longitude, firstFix);
+        }
+      }, null, { enableHighAccuracy: true });
+    }
+
+    function enableSimFallback() {
+      if (!playerPos) {
+        playerPos = { lat: 38.0049, lng: -121.8058 };
+        playerMarker.setLatLng([playerPos.lat, playerPos.lng]);
+      }
+      simMode = true;
+      const btn = document.getElementById('sim-toggle');
+      btn.textContent = 'SIM-WALK: ON';
+      btn.classList.add('active');
+      renderGrid();
+    }
+
+    function applyNewPosition(lat, lng, panMap) {
+      playerPos = { lat, lng };
+      playerMarker.setLatLng([lat, lng]);
+      if (panMap) map.setView([lat, lng], 16);
+      broadcastPosition();
+      renderGrid();
+      if (!selectedHex) {
+        selectHex(h3.latLngToCell(lat, lng, H3_RES));
+      }
+    }
+
+    function centerOnMe() {
+      if (playerPos) {
+        map.setView([playerPos.lat, playerPos.lng], 16);
+      } else if (syndicateData.citadelHex) {
+        const [cLat, cLng] = h3.cellToLatLng(syndicateData.citadelHex);
+        map.setView([cLat, cLng], 16);
+      }
+    }
+
+    function startRealtimeSync() {
+      const syndRef = rootRef.child(`syndicates/${syndicate}`);
+
+      syndRef.once('value', (snap) => {
+        if (!snap.exists()) {
+          syndRef.set({ credits: 1500, tiberium: 250, squads: 3, citadelHex: null });
+        }
+      });
+
+      syndRef.on('value', (snap) => {
+        if (snap.exists()) {
+          const hadCitadel = !!syndicateData.citadelHex;
+          syndicateData = snap.val();
+          if (!hadCitadel && syndicateData.citadelHex && !hasGpsLock) {
+            const [cLat, cLng] = h3.cellToLatLng(syndicateData.citadelHex);
+            map.setView([cLat, cLng], 16);
+          }
+          checkCommandLink();
+          updateHUD();
+          renderGrid();
+          if (selectedHex) selectHex(selectedHex);
+        }
+      });
+
+      rootRef.child('world/hexes').on('value', (snap) => {
+        worldHexes = snap.val() || {};
+        renderGrid();
+        if (selectedHex) selectHex(selectedHex);
+      });
+
+      rootRef.child('players').on('value', (snap) => {
+        livePlayers = snap.val() || {};
+        checkCommandLink();
+        renderPlayers();
+      });
+
+      rootRef.child(`waves/${syndicate}`).on('value', (snap) => {
+        activeWaves = snap.val() || {};
+        renderWaves();
+        manageWaveTicker();
+      });
+
+      rootRef.child('feed').limitToLast(1).on('child_added', (snap) => {
+        const event = snap.val();
+        if (event && event.msg) log(event.msg);
+      });
+
+      rootRef.child('dispatches').limitToLast(6).on('child_added', (snap) => {
+        const d = snap.val();
+        if (!d || Date.now() - d.ts > 15000) return;
+        drawLaser(d.fromLat, d.fromLng, d.toLat, d.toLng, d.color || (d.syndicate === syndicate ? '#00ff88' : '#d946ef'));
+      });
+    }
+
+    function checkCommandLink() {
+      if (!syndicateData.citadelHex) {
+        commandLinkActive = false;
+        document.getElementById('link-badge').style.display = 'none';
+        return;
+      }
+      const alliesAtCitadel = Object.values(livePlayers).filter(p => {
+        if (p.syndicate !== syndicate) return false;
+        return h3.latLngToCell(p.lat, p.lng, H3_RES) === syndicateData.citadelHex;
+      });
+      commandLinkActive = alliesAtCitadel.length >= 2;
+      document.getElementById('link-badge').style.display = commandLinkActive ? 'inline-block' : 'none';
+    }
+
+    function drawLaser(lat1, lng1, lat2, lng2, color) {
+      const line = L.polyline([[lat1, lng1], [lat2, lng2]], {
+        color, weight: 3, dashArray: '6, 6', opacity: 0.95
+      }).addTo(vectorLayer);
+      const pulse = L.circleMarker([lat2, lng2], {
+        radius: 14, color, fillColor: color, fillOpacity: 0.35
+      }).addTo(vectorLayer);
+
+      setTimeout(() => {
+        vectorLayer.removeLayer(line);
+        vectorLayer.removeLayer(pulse);
+      }, 4500);
+    }
+
+    function pushFeed(msg) {
+      rootRef.child('feed').push({ msg, ts: Date.now() });
+    }
+
+    function broadcastPosition() {
+      if (!callsign || !playerPos) return;
+      rootRef.child(`players/${callsign}`).set({
+        callsign,
+        syndicate,
+        lat: playerPos.lat,
+        lng: playerPos.lng,
+        updatedAt: Date.now()
+      });
+    }
+
+    function getHexInfo(h3Index) {
+      if (worldHexes[h3Index]) return worldHexes[h3Index];
+      let hash = 0;
+      for (let i = 0; i < h3Index.length; i++) hash = ((hash << 5) - hash) + h3Index.charCodeAt(i);
+      const power = (Math.abs(hash) % 4) + 1;
+      const resources = ['Tiberium Vein', 'Vespene Vent', 'Salvage Yard', 'Black Market Node'];
+      return {
+        owner: 'NPC',
+        npcPower: power,
+        resource: resources[Math.abs(hash) % resources.length],
+        isCitadel: false,
+        structure: null,
+        garrison: 0
+      };
+    }
+
+    function renderGrid() {
+      hexLayer.clearLayers();
+      structLayer.clearLayers();
+      const anchor = playerPos || (syndicateData.citadelHex
+        ? { lat: h3.cellToLatLng(syndicateData.citadelHex)[0], lng: h3.cellToLatLng(syndicateData.citadelHex)[1] }
+        : { lat: 38.0049, lng: -121.8058 });
+
+      const centerHex = h3.latLngToCell(anchor.lat, anchor.lng, H3_RES);
+      const nearbyHexes = h3.gridDisk(centerHex, 4);
+
+      nearbyHexes.forEach(h3Index => {
+        const data = getHexInfo(h3Index);
+        const boundary = h3.cellToBoundary(h3Index);
+
+        let color = '#ff3b3b';
+        let fillOpacity = 0.15;
+
+        if (data.isCitadel && data.owner === syndicate) {
+          color = '#ffaa00';
+          fillOpacity = 0.45;
+        } else if (data.isCitadel) {
+          color = '#d946ef';
+          fillOpacity = 0.45;
+        } else if (data.owner === syndicate) {
+          color = '#00f0ff';
+          fillOpacity = 0.28;
+        } else if (data.owner !== 'NPC') {
+          color = '#d946ef';
+          fillOpacity = 0.28;
+        }
+
+        if (h3Index === selectedHex) fillOpacity += 0.2;
+
+        const poly = L.polygon(boundary, {
+          color,
+          weight: h3Index === selectedHex ? 3 : 1.5,
+          fillColor: color,
+          fillOpacity
+        }).addTo(hexLayer);
+
+        poly.on('click', (e) => {
+          L.DomEvent.stopPropagation(e);
+          selectHex(h3Index);
+        });
+
+        if (data.isCitadel || data.structure) {
+          const [cLat, cLng] = h3.cellToLatLng(h3Index);
+          const badgeText =
