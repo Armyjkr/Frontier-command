@@ -1,8 +1,8 @@
 // =======================================================================
-// FRONTIER COMMAND v0.5.0 - CONFIG, BALANCE & SHARED STATE
+// FRONTIER COMMAND v0.6.0 - CONFIG, BALANCE & SHARED STATE
 // =======================================================================
 
-var GAME_VERSION = '0.5.0';
+var GAME_VERSION = '0.6.0';
 var H3_RES = 9;
 
 var BUILDINGS = {
@@ -28,7 +28,20 @@ var CFG = {
   CITADEL_REGEN: 2,          // citadel HP repaired per econ tick
   WAVE_DMG_TO_CITADEL: 5,    // citadel HP lost per remaining wave HP
   ON_SITE_BONUS: 2,          // extra siege power when the commander stands on the target
-  GARRISON_ALLY_BONUS: 3     // defense added when a friendly shield covers the hex
+  GARRISON_ALLY_BONUS: 3,    // defense added when a friendly shield covers the hex
+
+  BUILD_TIME_MS: 120000,     // construction time for a new structure
+  RAID_LOOT_PCT: 0.25,       // share of the defender's vault a successful raid steals
+  RAID_LOOT_CAP: 600,        // max CR one raid can steal
+  PRISM_ADJ_DEF: 2           // defense a Prism Tower lends each adjacent friendly hex
+};
+
+// One-time resource payout for annexing an NPC sector, by its resource type
+var CAPTURE_PAYOUT = {
+  'Tiberium Vein': { cr: 200, tib: 120 },
+  'Vespene Vent': { cr: 260, tib: 40 },
+  'Salvage Yard': { cr: 320, tib: 0 },
+  'Black Market Node': { cr: 240, tib: 90 }
 };
 
 // ---- shared game state (auth.js owns callsign / syndicate / db / rootRef) ----
