@@ -1,8 +1,8 @@
 // =======================================================================
-// FRONTIER COMMAND v0.6.4 - CONFIG, BALANCE & SHARED STATE
+// FRONTIER COMMAND v0.8.0 - CONFIG, BALANCE & SHARED STATE
 // =======================================================================
 
-var GAME_VERSION = '0.7.0';
+var GAME_VERSION = '0.8.0';
 var H3_RES = 9;
 
 var BUILDINGS = {
@@ -40,6 +40,22 @@ var CFG = {
   VAULT_CAP_TICKS: 480,
   UPKEEP_SQUAD: 10,          // CR upkeep per Strike Squad per econ tick
   UPKEEP_MECH: 25,           // CR upkeep per Heavy Mech per econ tick
+  UPKEEP_RPG: 12,            // CR upkeep per RPG Team per econ tick
+
+  // v0.8.0 combat rules: dice rolls, attrition, rock-paper-scissors, Co-Op Crossfire
+  DICE_MIN: 0.75,            // worst luck multiplier a siege tick can roll
+  DICE_MAX: 1.25,            // best luck multiplier a siege tick can roll
+  ATTRITION_PCT: 0.08,       // share of the assault force worn away per tick
+  ATTRITION_GRACE: 5,        // siege ticks before attrition starts biting
+  CROSSFIRE_MS: 60000,       // a force joining an active siege inside this window synchronizes
+  CROSSFIRE_BONUS: 1.25,     // damage multiplier while forces fight in crossfire
+  RPG_CR: 350,               // RPG Team recruit cost
+  RPG_TIB: 50,               // RPG Team tiberium cost
+  UNIT_BONUS: {              // rock-paper-scissors: attacker multiplier vs defender type
+    sq:  { sq: 1.0, me: 0.75, rpg: 1.5, str: 1.0 },  // squads shred RPG teams
+    me:  { sq: 1.5, me: 1.0, rpg: 0.75, str: 1.0 },  // mechs flatten squads
+    rpg: { sq: 0.75, me: 1.5, rpg: 1.0, str: 1.0 }   // RPG teams crack open mechs
+  },
 
   // v0.7.0 supply lines, beacons, recon bonus & mod chips
   RECON_CR: 50,              // one-time CR bonus for scouting a brand-new sector
