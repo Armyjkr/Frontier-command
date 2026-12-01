@@ -46,6 +46,8 @@ function startRealtimeSync() {
   rootRef.child('marches/' + syndicate).on('value', function(snap) { activeMarches = snap.val() || {}; renderMarches(); manageMarchTicker(); });
   rootRef.child('sieges/' + syndicate).on('value', function(snap) { activeSieges = snap.val() || {}; renderSieges(); renderGrid(); manageSiegeTicker(); });
   rootRef.child('beacons').on('value', function(snap) { liveBeacons = snap.val() || {}; renderGrid(); if (selectedHex) selectHex(selectedHex); });
+  rootRef.child('recons').on('value', function(snap) { activeRecons = snap.val() || {}; renderGrid(); if (selectedHex) selectHex(selectedHex); });
+  rootRef.child('flights/' + syndicate).on('value', function(snap) { activeFlights = snap.val() || {}; renderFlights(); manageFlightTicker(); });
   rootRef.child('feed').limitToLast(1).on('child_added', function(snap) { if (snap.val() && snap.val().msg) log(snap.val().msg); });
   rootRef.child('dispatches').limitToLast(6).on('child_added', function(snap) {
     var d = snap.val();
@@ -109,8 +111,8 @@ function reconScan() {
   var scoutedUpd = {};
   fresh.forEach(function(hx) { reconPending[hx] = Date.now(); scoutedUpd[hx] = Date.now(); });
   rootRef.child('players/' + callsign + '/scouted').update(scoutedUpd);
-  rootRef.child('syndicates/' + syndicate).update({ credits: (syndicateData.credits || 0) + fresh.length * CFG.RECON_CR });
-  log('Recon bonus: +' + (fresh.length * CFG.RECON_CR) + ' CR for ' + fresh.length + ' new sector' + (fresh.length > 1 ? 's' : '') + '.');
+  rootRef.child('syndicates/' + syndicate).update({ credits: (syndicateData.credits || 0) + fresh.length * CFG.RECON_BONUS_CR });
+  log('Recon bonus: +' + (fresh.length * CFG.RECON_BONUS_CR) + ' CR for ' + fresh.length + ' new sector' + (fresh.length > 1 ? 's' : '') + '.');
   var drops = [];
   for (var i = 0; i < fresh.length; i++) {
     if (Math.random() < CFG.RECON_CHIP_CHANCE) drops.push(grantChip());
@@ -166,14 +168,14 @@ function selectHex(h3Index) {
     info += ' | <strong>ENEMY CITADEL</strong> | Def: ' + getHexDefense(h3Index, data) + ' PWR';
   } else if (data.owner === syndicate) {
     var constructing = data.onlineAt && data.onlineAt > Date.now();
-    var bName = constructing ? ('Under Construction: ' + BUILDINGS[data.structure].name + ' (' + Math.max(1, Math.ceil((data.onlineAt - Date.now()) / 60000)) + 'm left)') : (data.structure && BUILDINGS[data.structure] ? (BUILDINGS[data.structure].name + ' (Tier ' + (data.tier || 1) + ')') : 'Empty Build Slot');
+    var bName = data.isOutpost ? 'Forward Outpost (tether +2 sectors)' : (constructing ? ('Under Construction: ' + BUILDINGS[data.structure].name + ' (' + Math.max(1, Math.ceil((data.onlineAt - Date.now()) / 60000)) + 'm left)') : (data.structure && BUILDINGS[data.structure] ? (BUILDINGS[data.structure].name + ' (Tier ' + (data.tier || 1) + ')') : 'Empty Build Slot'));
     var shielded = isHexShielded(h3Index, syndicate) ? ' | Shielded' : '';
     info += ' | <strong>' + bName + '</strong> | Def: ' + getHexDefense(h3Index, data) + ' PWR | Garrison: ' + (data.garrison || 0) + 'S/' + (data.garrisonMechs || 0) + 'M/' + (data.garrisonRpgs || 0) + 'R' + shielded;
   } else {
     var def = getHexDefense(h3Index, data);
     var shieldLock = (data.owner !== 'NPC' && data.structure !== 'SHIELD' && isHexShielded(h3Index, data.owner)) ? ' [SHIELD-LOCKED]' : '';
     var compTxt = (data.garrison || data.garrisonMechs || data.garrisonRpgs) ? ' (' + (data.garrison || 0) + 'S/' + (data.garrisonMechs || 0) + 'M/' + (data.garrisonRpgs || 0) + 'R)' : '';
-    info += ' | Defense: ' + def + ' PWR' + compTxt + ' ' + (onSiteNow ? '[ON-SITE]' : '') + shieldLock;
+    info += ' | Defense: ' + def + ' PWR' + compTxt + ' ' + (data.isOutpost ? '[FORWARD OUTPOST] ' : '') + (onSiteNow ? '[ON-SITE]' : '') + shieldLock;
   }
 
   var bc = liveBeacons[h3Index];
@@ -245,6 +247,17 @@ function renderActionButtons(h3Index, data, onSiteNow) {
       html += '<button type="button" disabled style="opacity:0.6">MAX TIER 3</button>';
     }
     html += '<button type="button" class="red" onclick="salvageStructure(\'' + h3Index + '\')">Salvage (+50%)</button>';
+  }
+
+  if (syndicateData.citadelHex && data.owner !== syndicate && !data.isCitadel) {
+    var rLeft = CFG.RECON_CD - (Date.now() - ((livePlayers[callsign] || {}).lastRecon || 0));
+    html += '<button type="button" class="blue" onclick="launchRecon(\'' + h3Index + '\')">' + (rLeft > 0 ? 'Recon Plane Ready in ' + Math.ceil(rLeft / 60000) + 'm' : 'Recon Plane (' + CFG.RECON_CR + ' CR/' + CFG.RECON_TIB + ' TIB)') + '</button>';
+    var hasOutpost = Object.values(worldHexes).some(function(h) { return h.owner === syndicate && h.isOutpost; });
+    if (!hasOutpost) {
+      html += '<button type="button" class="amber" onclick="launchDrop(\'' + h3Index + '\')">Transport Drop (' + CFG.DROP_CR + ' CR/' + CFG.DROP_TIB + ' TIB)</button>';
+    } else {
+      html += '<button type="button" disabled style="opacity:0.45">Outpost Standing (one max)</button>';
+    }
   }
 
   var sqdCost = hasBuilding('FACTORY') ? 225 : 300;
