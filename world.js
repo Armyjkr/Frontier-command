@@ -92,6 +92,9 @@ function toggleSimMode() {
 // ---- helpers ----
 function shortHex(h3Index) { return h3Index.slice(-5).toUpperCase(); }
 
+// A structure is offline while under construction (builtAt/onlineAt set)
+function isOnline(h) { return !h.onlineAt || h.onlineAt <= Date.now(); }
+
 function onSite(h3Index) {
   if (!playerPos || typeof h3 === 'undefined') return false;
   return h3.latLngToCell(playerPos.lat, playerPos.lng, H3_RES) === h3Index;
@@ -115,8 +118,18 @@ function getHexDefense(h3Index, data) {
   var base = data.owner === 'NPC' ? data.npcPower : ((data.garrison || 0) + (data.garrisonMechs || 0) * 2);
   if (data.owner !== 'NPC' && base <= 0) base = 2;
   if (data.isCitadel) base = Math.max(base, 20);
-  if (data.structure === 'PRISM') base += (4 * tier);
-  if (data.structure === 'SHIELD') base += (3 * tier);
+  if (data.structure === 'PRISM' && isOnline(data)) base += (4 * tier);
+  if (data.structure === 'SHIELD' && isOnline(data)) base += (3 * tier);
+  if (data.owner !== 'NPC' && typeof h3 !== 'undefined') {
+    var adjPrism = 0;
+    h3.gridDisk(h3Index, 1).forEach(function(n) {
+      var nb = worldHexes[n];
+      if (nb && nb.owner === data.owner && nb.structure === 'PRISM' && isOnline(nb)) {
+        adjPrism = Math.max(adjPrism, CFG.PRISM_ADJ_DEF * (nb.tier || 1));
+      }
+    });
+    base += adjPrism;
+  }
   if (data.owner !== 'NPC' && data.structure !== 'SHIELD' && isHexShielded(h3Index, data.owner)) base += CFG.GARRISON_ALLY_BONUS;
   return base;
 }
@@ -124,7 +137,7 @@ function getHexDefense(h3Index, data) {
 function isHexShielded(h3Index, ownerSyndicate) {
   if (typeof h3 === 'undefined') return false;
   return h3.gridDisk(h3Index, 1).some(function(n) {
-    return worldHexes[n] && worldHexes[n].owner === ownerSyndicate && worldHexes[n].structure === 'SHIELD';
+    return worldHexes[n] && worldHexes[n].owner === ownerSyndicate && worldHexes[n].structure === 'SHIELD' && isOnline(worldHexes[n]);
   });
 }
 
@@ -182,12 +195,21 @@ function renderGrid() {
       var tierTag = (data.tier && data.tier > 1) ? ' T' + data.tier : '';
       var garTag = (data.owner !== 'NPC' && (data.garrison || 0) + (data.garrisonMechs || 0) > 0) ? ' [' + ((data.garrison || 0) + (data.garrisonMechs || 0) * 2) + 'P]' : '';
       var bInfo = data.structure ? BUILDINGS[data.structure] : null;
-      var badge = data.isCitadel ? 'CITADEL' : ((bInfo ? bInfo.icon : data.structure) + tierTag);
+      var constructing = data.onlineAt && data.onlineAt > Date.now();
+      var badge = data.isCitadel ? 'CITADEL' : (constructing ? 'BUILD ' + Math.max(1, Math.ceil((data.onlineAt - Date.now()) / 60000)) + 'm' : ((bInfo ? bInfo.icon : data.structure) + tierTag));
       badge += garTag;
-      var cls = data.isCitadel ? 'struct-icon refinery' : ('struct-icon ' + (bInfo ? bInfo.cls : ''));
+      var cls = data.isCitadel ? 'struct-icon refinery' : ('struct-icon ' + (constructing ? 'construction' : (bInfo ? bInfo.cls : '')));
+      var sprite = data.isCitadel ? 'bld-citadel.webp' : (constructing ? null : (bInfo && bInfo.img ? bInfo.img : null));
+      if (!sprite && data.owner !== 'NPC' && (data.garrison || 0) + (data.garrisonMechs || 0) > 0) {
+        sprite = (data.garrisonMechs || 0) > 0 ? 'unit-mech.webp' : 'unit-infantry.webp';
+      }
+      if (sprite) {
+        L.marker([c[0], c[1]], { interactive: false, icon: L.divIcon({ className: '', html: '<div class="struct-sprite" data-asset="' + sprite + '"></div>', iconSize: [56, 56], iconAnchor: [28, 46] }) }).addTo(structLayer);
+      }
       L.marker([c[0], c[1]], { interactive: false, icon: L.divIcon({ className: '', html: '<div class="' + cls + '">' + badge + '</div>', iconSize: [110, 18], iconAnchor: [55, 9] }) }).addTo(structLayer);
     }
   });
+  if (typeof loadFCAssets === 'function') loadFCAssets();
 }
 
 function renderPlayers() {
