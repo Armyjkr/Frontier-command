@@ -158,28 +158,30 @@ button.active { background: var(--cyan); color: #000; }
 /* construction badge (v0.6.0) */
 .struct-icon.construction { background: #ffaa00; color: #1a1200; border-color: #ffaa00; animation: none; }
 
-/* sprite art (v0.6.3): per-asset sizing so every image fits the hex grid.
-   The marker container is 56x56 with its anchor near bottom-center (28,46),
-   so each sprite is absolutely positioned with its base 10px above the
-   container bottom and may overflow the container. */
+/* sprite art: per-asset sizing so every image fits the hex grid.
+   The marker container is 56x56 with its anchor at bottom-center-ish (28,46),
+   so each sprite is absolutely positioned with its base above the
+   container bottom and may overflow the container.
+   v0.6.4: sizes scale with the map zoom (--scl set by world.js), so buildings
+   and units keep their proportion to the hex grid at every zoom level. */
 .struct-sprite {
-  position: absolute; left: 50%; transform: translateX(-50%); bottom: 10px;
+  position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(10px * var(--scl, 1));
   width: 56px; height: 56px;
   background-size: contain; background-position: center bottom; background-repeat: no-repeat;
   filter: drop-shadow(0 2px 3px rgba(0,0,0,0.85)); pointer-events: none;
 }
-.struct-sprite[data-asset="bld-citadel.webp"]  { width: 76px; height: 62px; bottom: 8px; }
-.struct-sprite[data-asset="bld-factory.webp"]  { width: 50px; height: 76px; }
-.struct-sprite[data-asset="bld-power.webp"]    { width: 70px; height: 74px; }
-.struct-sprite[data-asset="bld-prism.webp"]    { width: 44px; height: 74px; }
-.struct-sprite[data-asset="bld-radar.webp"]    { width: 36px; height: 74px; }
-.struct-sprite[data-asset="bld-refinery.webp"] { width: 78px; height: 46px; bottom: 8px; }
-.struct-sprite[data-asset="bld-shield.webp"]   { width: 42px; height: 74px; }
-.struct-sprite[data-asset="unit-infantry.webp"] { width: 30px; height: 70px; }
-.struct-sprite[data-asset="unit-mech.webp"]     { width: 50px; height: 70px; }
+.struct-sprite[data-asset="bld-citadel.webp"]  { width: calc(76px * var(--scl, 1)); height: calc(62px * var(--scl, 1)); bottom: calc(8px * var(--scl, 1)); }
+.struct-sprite[data-asset="bld-factory.webp"]  { width: calc(50px * var(--scl, 1)); height: calc(76px * var(--scl, 1)); }
+.struct-sprite[data-asset="bld-power.webp"]    { width: calc(70px * var(--scl, 1)); height: calc(74px * var(--scl, 1)); }
+.struct-sprite[data-asset="bld-prism.webp"]    { width: calc(44px * var(--scl, 1)); height: calc(74px * var(--scl, 1)); }
+.struct-sprite[data-asset="bld-radar.webp"]    { width: calc(36px * var(--scl, 1)); height: calc(74px * var(--scl, 1)); }
+.struct-sprite[data-asset="bld-refinery.webp"] { width: calc(78px * var(--scl, 1)); height: calc(46px * var(--scl, 1)); bottom: calc(8px * var(--scl, 1)); }
+.struct-sprite[data-asset="bld-shield.webp"]   { width: calc(42px * var(--scl, 1)); height: calc(74px * var(--scl, 1)); }
+.struct-sprite[data-asset="unit-infantry.webp"] { width: calc(30px * var(--scl, 1)); height: calc(70px * var(--scl, 1)); }
+.struct-sprite[data-asset="unit-mech.webp"]     { width: calc(50px * var(--scl, 1)); height: calc(70px * var(--scl, 1)); }
 .march-sprite {
-  width: 48px; height: 60px;
-  background-size: 44px auto; background-position: center top; background-repeat: no-repeat;
-  color: #ffaa00; font-size: 9px; font-weight: bold; text-align: center; padding-top: 46px;
+  width: calc(48px * var(--scl, 1)); height: calc(60px * var(--scl, 1));
+  background-size: calc(44px * var(--scl, 1)) auto; background-position: center top; background-repeat: no-repeat;
+  color: #ffaa00; font-size: 9px; font-weight: bold; text-align: center; padding-top: calc(46px * var(--scl, 1));
   text-shadow: 0 0 4px #000; filter: drop-shadow(0 2px 2px rgba(0,0,0,0.85)); pointer-events: none;
 }
