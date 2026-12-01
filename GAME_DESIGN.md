@@ -1,4 +1,4 @@
-# FRONTIER COMMAND - GAME DESIGN & PLAYER GUIDE (v0.8.0)
+# FRONTIER COMMAND - GAME DESIGN & PLAYER GUIDE (v0.9.0)
 
 Frontier Command is a location-based multiplayer RTS played on a real-world hex map. Each syndicate claims a Home Citadel at their real GPS position, expands by sieging neighboring sectors, and fights rival syndicates and rogue waves. All game data lives under `/frontierCommand/` in the ward-family-recipes Firebase RTDB; the Arkham Kitchen recipe app is untouched.
 
@@ -7,7 +7,7 @@ Frontier Command is a location-based multiplayer RTS played on a real-world hex 
 - Zero-build static site on GitHub Pages (`Armyjkr/Frontier-command`): vanilla JS, Leaflet 1.9.4, h3-js 4.1.0, Firebase Compat 10.12.2. No build step.
 - Two-script isolation: `auth.js` (login/session) is standalone; game logic (`config.js`, `world.js`, `war.js`, `game.js`) can never break the login modal.
 - Accounts: callsign + 4-6 digit PIN, salted 64-bit hash (`CALLSIGN:PIN:FC_SALT_2026`) stored at `accounts/<CALLSIGN>`; session cached in localStorage.
-- All assets are cache-busted with `?v=0.8.0` so pushes go live instantly.
+- All assets are cache-busted with `?v=0.9.0` so pushes go live instantly.
 
 ## 2. The Map & Movement
 
@@ -15,7 +15,8 @@ Frontier Command is a location-based multiplayer RTS played on a real-world hex 
 - Unclaimed (NPC) sectors generate deterministically from the hex ID: garrison power 1-4 and one resource type (Tiberium Vein, Vespene Vent, Salvage Yard, Black Market Node).
 - Radar Array raises the visible scan radius from 4 to 5 hexes (6 at Tier 2).
 - Co-op syndicates share one treasury, one army, and blue borders. Players at the same GPS point are visually offset so markers stay visible.
-- Supply lines (v0.7.0): siege and raid targets must sit within 2 sectors of a friendly Radar Array, within 1 sector of an online ally, inside the Citadel's own 2-sector base tether, or be marked by a Target Beacon. Reinforcements are exempt.
+- Fog of war (v0.9.0): rival territory only renders inside your scan radius or an active recon disk; their citadels and outposts stay visible anywhere on the map as named markers.
+- Supply lines (v0.7.0): siege and raid targets must sit within 2 sectors of a friendly Radar Array, a friendly Outpost, within 1 sector of an online ally, inside the Citadel's own 2-sector base tether, or be marked by a Target Beacon. Reinforcements are exempt.
 - Orbital Target Beacon (v0.7.0): free. Whoever stands on a hex can plant one (10 min per-commander cooldown) and it opens that hex to deep strikes for 30 minutes. Shows as [BEACONED] on the sector card.
 
 ## 3. Economy (v0.6.5 Vault Buffer)
@@ -65,6 +66,7 @@ Upgrades: T2 costs 1.5x, T3 costs 2.2x the base cost.
 - Prism web: each adjacent friendly Prism lends +2 x tier defense to a hex under attack.
 - Shields: a neighboring friendly Shield Gen adds +3 defense unless the hex itself holds the generator.
 - Citadel: 100 HP, regenerates +2 per minute.
+- Forward Outpost (v0.9.0): 10 base defense, grants the 2-sector supply tether, holdable like a small citadel.
 
 ## 8. Rogue Waves
 
@@ -95,7 +97,14 @@ Trigger Wave spawns a wave 3 sectors out (4 with Radar) that marches on your cit
 - **Co-Op Crossfire:** a second force from your syndicate joining an active siege on the same hex within 60 seconds merges with it and the entire synchronized assault deals +25% damage for the rest of the fight. Bring a friend.
 - **RPG Team:** 350 CR / 50 TIB, 1 power, 12 CR/tick upkeep, trainable without a War Factory. Garrisoned RPG teams add 1 defense each, so they also harden your own hexes against rival mechs.
 
-## 12. Roadmap
+## 12. Long-Range Operations (v0.9.0)
+
+- **Fog of war:** rival territory only renders inside your scan radius or an active recon disk. Their citadels and outposts stay visible anywhere on the map as named markers, so you know where bases are, not what they hold.
+- **Recon Plane:** 200 CR / 50 TIB, one per commander every 15 min. Flies from your Citadel to any hex on Earth at 50 km per game minute, then reveals a 3-sector disk around the target for 15 minutes: garrison mix, defenses, structures. An intel tool, not radar.
+- **Transport Drop:** 1,500 CR / 200 TIB plus troops from your reserves, one active Outpost per syndicate. Flies at 10 km per game minute (hours for cross-country). Lands on an NPC hex and plants a **Forward Outpost**: a mini-citadel with 10 base defense that grants the local 2-sector supply tether, can garrison, and can be destroyed. Lands on a rival hex and the force disembarks straight into a siege. Lands on your own hex and it just reinforces the garrison.
+- **Remote ops loop:** recon a far region, drop an outpost near it, then run normal local marches, sieges and raids out of the outpost's supply tether.
+
+## 13. Roadmap
 
 - Android APK build (Capacitor, GitHub Actions)
 - Drug Wars: sector black-market prices and smuggling
