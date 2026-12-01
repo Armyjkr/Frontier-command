@@ -50,7 +50,7 @@ function launchMarch(h3Index, intent) {
   if (!syndicateData.citadelHex) return log('Found your Citadel first.');
   var maxS = syndicateData.squads || 0, maxM = syndicateData.mechs || 0;
   if (maxS + maxM <= 0) return log('No troops in reserve at the Citadel.');
-  var label = intent === 'SIEGE' ? 'send to siege' : 'send as reinforcement';
+  var label = intent === 'SIEGE' ? 'send to siege' : (intent === 'RAID' ? 'send on a raid' : 'send as reinforcement');
   var n = parseCount(prompt('Squads to ' + label + ' (you have ' + maxS + '):', intent === 'SIEGE' ? String(maxS) : '1'), maxS, 'squads');
   var m = 0;
   if (maxM > 0) m = parseCount(prompt('Mechs to ' + label + ' (you have ' + maxM + ', 0 for none):', intent === 'SIEGE' ? String(maxM) : '0'), maxM, 'mechs');
@@ -68,7 +68,7 @@ function launchMarch(h3Index, intent) {
     squads: n, mechs: m, intent: intent,
     startedAt: now, arriveAt: now + dist * CFG.MARCH_STEP_MS
   });
-  pushFeed(callsign + ' dispatched ' + n + ' squads' + (m ? ' & ' + m + ' mechs' : '') + (intent === 'SIEGE' ? ' to SIEGE ' : ' to reinforce ') + shortHex(h3Index) + ' (' + dist + ' sectors out).');
+  pushFeed(callsign + ' dispatched ' + n + ' squads' + (m ? ' & ' + m + ' mechs' : '') + (intent === 'SIEGE' ? ' to SIEGE ' : (intent === 'RAID' ? ' to RAID ' : ' to reinforce ')) + shortHex(h3Index) + ' (' + dist + ' sectors out).');
   selectHex(h3Index);
 }
 
@@ -117,14 +117,14 @@ function tickMarches() {
         pushFeed('Reinforcement column lost! ' + shortHex(m.to) + ' is no longer ours.');
       }
     } else {
-      startSiege(m.to, m.squads, m.mechs);
+      startSiege(m.to, m.squads, m.mechs, m.intent);
     }
     renderMarches();
   });
 }
 
 // Sieges: attacking force grinds down the defender over time
-function startSiege(hex, squads, mechs) {
+function startSiege(hex, squads, mechs, intent) {
   var data = getHexInfo(hex);
   if (data.owner === syndicate) {
     rootRef.child('world/hexes/' + hex).update({
@@ -141,8 +141,8 @@ function startSiege(hex, squads, mechs) {
     pushFeed('Siege aborted: enemy shield still stands over ' + shortHex(hex) + '. Troops returned.');
     return;
   }
-  rootRef.child('sieges/' + syndicate + '/' + hex).set({ squads: squads, mechs: mechs, startedAt: Date.now() });
-  pushFeed('SIEGE BEGUN at ' + shortHex(hex) + ' (' + (squads + mechs * 2) + ' PWR assault).');
+  rootRef.child('sieges/' + syndicate + '/' + hex).set({ squads: squads, mechs: mechs, intent: intent || 'SIEGE', startedAt: Date.now() });
+  pushFeed((intent === 'RAID' ? 'RAID BEGUN' : 'SIEGE BEGUN') + ' at ' + shortHex(hex) + ' (' + (squads + mechs * 2) + ' PWR assault).');
   flashHex(hex, '#ff3b3b');
 }
 
@@ -162,8 +162,22 @@ function tickSieges() {
     if (data.owner === syndicate) { ref.remove(); return; }
     var def = getHexDefense(hex, data);
     var atk = (s.squads || 0) + (s.mechs || 0) * 2 + (onSite(hex) ? CFG.ON_SITE_BONUS : 0);
+    var zap = 0;
+    if (typeof h3 !== 'undefined' && data.owner && data.owner !== 'NPC') {
+      Object.entries(worldHexes).forEach(function(pEntry) {
+        var pKey = pEntry[0], pVal = pEntry[1];
+        if (pVal.owner === data.owner && pVal.structure === 'PRISM' && isOnline(pVal)) {
+          var range = (pVal.tier || 1) >= 2 ? 2 : 1;
+          if (h3.gridDistance(pKey, hex) <= range) {
+            zap += (pVal.tier || 1) >= 2 ? 2 : 1;
+            var pc = h3.cellToLatLng(pKey), tc = h3.cellToLatLng(hex);
+            rootRef.child('dispatches').push({ callsign: 'PRISM', syndicate: data.owner, color: '#d946ef', fromLat: pc[0], fromLng: pc[1], toLat: tc[0], toLng: tc[1], ts: Date.now() });
+          }
+        }
+      });
+    }
     var defDmg = Math.ceil(atk * 0.5);
-    var atkDmg = Math.ceil(def * 0.5);
+    var atkDmg = Math.ceil(def * 0.5) + zap;
     var newDef = def - defDmg;
     var lossFactor = atk > 0 ? Math.min(1, atkDmg / atk) : 1;
     var ns = Math.max(0, Math.floor((s.squads || 0) * (1 - lossFactor)));
@@ -173,8 +187,34 @@ function tickSieges() {
       ref.remove();
       var wasCitadel = !!data.isCitadel;
       var prevOwner = data.owner;
+      if (s.intent === 'RAID' && prevOwner && prevOwner !== 'NPC') {
+        rootRef.child('syndicates/' + prevOwner).once('value', function(dsnap) {
+          if (!dsnap.exists()) {
+            rootRef.child('syndicates/' + syndicate).update({ squads: (syndicateData.squads || 0) + ns, mechs: (syndicateData.mechs || 0) + nm });
+            pushFeed('Raid at ' + shortHex(hex) + ': no vault found. Forces returned.');
+            return;
+          }
+          var d = dsnap.val();
+          var lootCr = Math.min(CFG.RAID_LOOT_CAP, Math.round((d.credits || 0) * CFG.RAID_LOOT_PCT));
+          var lootTib = Math.round((d.tiberium || 0) * CFG.RAID_LOOT_PCT);
+          rootRef.child('syndicates/' + prevOwner).update({ credits: Math.max(0, (d.credits || 0) - lootCr), tiberium: Math.max(0, (d.tiberium || 0) - lootTib) });
+          rootRef.child('syndicates/' + syndicate).update({
+            credits: (syndicateData.credits || 0) + lootCr,
+            tiberium: (syndicateData.tiberium || 0) + lootTib,
+            squads: (syndicateData.squads || 0) + ns,
+            mechs: (syndicateData.mechs || 0) + nm
+          });
+          pushFeed(callsign + ' [' + syndicate + '] RAIDED [' + prevOwner + '] at ' + shortHex(hex) + ': looted ' + lootCr + ' CR & ' + lootTib + ' TIB!');
+        });
+        flashHex(hex, '#ffaa00');
+        return;
+      }
+      var pay = CAPTURE_PAYOUT[data.resource] || { cr: 150, tib: 50 };
+      if (prevOwner === 'NPC') {
+        rootRef.child('syndicates/' + syndicate).update({ credits: (syndicateData.credits || 0) + pay.cr, tiberium: (syndicateData.tiberium || 0) + pay.tib });
+      }
       rootRef.child('world/hexes/' + hex).set({ owner: syndicate, isCitadel: false, resource: data.resource, garrison: ns, garrisonMechs: nm, structure: null, tier: 1 });
-      pushFeed(callsign + ' [' + syndicate + '] CAPTURED ' + shortHex(hex) + (wasCitadel ? ' - ENEMY CITADEL DESTROYED!' : '!'));
+      pushFeed(callsign + ' [' + syndicate + '] CAPTURED ' + shortHex(hex) + (wasCitadel ? ' - ENEMY CITADEL DESTROYED!' : (prevOwner === 'NPC' ? ' (+' + pay.cr + ' CR, +' + pay.tib + ' TIB salvage)' : '!')));
       flashHex(hex, '#00ff88');
       if (wasCitadel && prevOwner && prevOwner !== 'NPC') {
         rootRef.child('syndicates/' + prevOwner + '/citadelHex').remove();
@@ -199,7 +239,7 @@ function renderSieges() {
     var hex = e[0];
     var c = h3.cellToLatLng(hex);
     L.circleMarker([c[0], c[1]], { radius: 16, color: '#ff3b3b', fillColor: '#ff3b3b', fillOpacity: 0.25, className: 'siege-ring' })
-      .bindTooltip('SIEGE IN PROGRESS', { permanent: false, direction: 'top' }).addTo(siegeLayer);
+      .bindTooltip(s.intent === 'RAID' ? 'RAID IN PROGRESS' : 'SIEGE IN PROGRESS', { permanent: false, direction: 'top' }).addTo(siegeLayer);
   });
 }
 
@@ -209,7 +249,7 @@ function spawnWave() {
   if (Object.keys(activeWaves).length > 0) return log('Wave already inbound!');
   var ringDist = hasBuilding('RADAR') ? 4 : 3;
   var ring = h3.gridRingUnsafe(syndicateData.citadelHex, ringDist);
-  rootRef.child('waves/' + syndicate).push({ currentHex: ring[Math.floor(Math.random() * ring.length)], hp: 14, maxHp: 14, lastStep: Date.now() });
+  rootRef.child('waves/' + syndicate).push({ currentHex: ring[Math.floor(Math.random() * ring.length)], hp: CFG.WAVE_HP || 14, maxHp: CFG.WAVE_HP || 14, lastStep: Date.now() });
   pushFeed('ALERT: Rogue Wave inbound ' + ringDist + ' sectors from [' + syndicate + '] Citadel!');
 }
 
@@ -237,7 +277,7 @@ function tickWaves() {
 
     Object.entries(worldHexes).forEach(function(hEntry) {
       var hKey = hEntry[0], hVal = hEntry[1];
-      if (hVal.owner === syndicate && hVal.structure === 'PRISM') {
+      if (hVal.owner === syndicate && hVal.structure === 'PRISM' && isOnline(hVal)) {
         var tier = hVal.tier || 1;
         var maxRange = tier >= 2 ? 2 : 1;
         var dist = h3.gridDistance(hKey, w.currentHex);
