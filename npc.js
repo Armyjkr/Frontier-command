@@ -57,30 +57,26 @@ function npcWarTick() {
 }
 
 // Seed one anchor hold per faction on the rings around the first citadel.
-// The /npcWar/seeded transaction makes sure only one device ever seeds.
+// Idempotent (rewrites the same three hexes) so a lost race or a partial
+// seed simply repairs itself on the next war tick.
 function npcSeedIfNeeded(done) {
   for (var k in worldHexes) { if (worldHexes[k] && worldHexes[k].faction) { done(); return; } }
-  rootRef.child('npcWar/seeded').transaction(function (cur) {
-    if (cur) return; // abort: another commander already lit the fuse
-    return Date.now();
-  }, function (err, committed) {
-    if (!err && committed) {
-      var c = syndicateData.citadelHex;
-      NPC_FACTIONS.forEach(function (f, i) {
-        var ring = h3.gridRing(c, 6 + i) || [];
-        var candidates = ring.filter(function (hx) {
-          var ex = worldHexes[hx];
-          return !ex || !ex.owner || ex.owner === 'NPC';
-        });
-        if (!candidates.length) return;
-        var hex = candidates[Math.floor(Math.random() * candidates.length)];
-        var g = f.diff === 'HARD' ? 10 : (f.diff === 'NORMAL' ? 6 : 4);
-        rootRef.child('world/hexes/' + hex).set({ owner: 'NPC', faction: f.name, garrison: g, npcPower: g, resource: 'Warlord Hold', structure: null, tier: 1 });
-      });
-      pushFeed('NPC WARLORDS awaken! ' + NPC_FACTIONS.map(function (f) { return f.name + ' (' + f.diff + ')'; }).join(', ') + ' claim the frontier.');
-    }
-    done();
+  var c = syndicateData.citadelHex;
+  NPC_FACTIONS.forEach(function (f, i) {
+    var inner = {};
+    h3.gridDisk(c, 5 + i).forEach(function (hx) { inner[hx] = true; });
+    var candidates = (h3.gridDisk(c, 6 + i) || []).filter(function (hx) {
+      if (inner[hx]) return false;
+      var ex = worldHexes[hx];
+      return !ex || !ex.owner || ex.owner === 'NPC';
+    });
+    if (!candidates.length) return;
+    var hex = candidates[Math.floor(Math.random() * candidates.length)];
+    var g = f.diff === 'HARD' ? 10 : (f.diff === 'NORMAL' ? 6 : 4);
+    rootRef.child('world/hexes/' + hex).set({ owner: 'NPC', faction: f.name, garrison: g, npcPower: g, resource: 'Warlord Hold', structure: null, tier: 1 });
   });
+  pushFeed('NPC WARLORDS awaken! ' + NPC_FACTIONS.map(function (f) { return f.name + ' (' + f.diff + ')'; }).join(', ') + ' claim the frontier.');
+  done();
 }
 
 // Annexation: factions creep into every unclaimed NPC sector that borders them.
