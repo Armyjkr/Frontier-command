@@ -8,6 +8,7 @@ function startGameWorld() {
   startGpsTracking();
   startRealtimeSync();
   startEconomyTicker();
+  startConstructionTicker();
   log('PIN verified. Uplink established for ' + callsign + ' [' + syndicate + '].');
 }
 
@@ -84,7 +85,7 @@ function tickEconomy() {
 function recalcPower() {
   var cap = 10, used = 0;
   Object.values(worldHexes).forEach(function(h) {
-    if (h.owner === syndicate && h.structure && BUILDINGS[h.structure]) {
+    if (h.owner === syndicate && h.structure && BUILDINGS[h.structure] && isOnline(h)) {
       var tier = h.tier || 1;
       var b = BUILDINGS[h.structure];
       cap += b.pwrGen * tier;
@@ -95,13 +96,13 @@ function recalcPower() {
 }
 
 function hasBuilding(type) {
-  return Object.values(worldHexes).some(function(h) { return h.owner === syndicate && h.structure === type; });
+  return Object.values(worldHexes).some(function(h) { return h.owner === syndicate && h.structure === type && isOnline(h); });
 }
 
 function getHighestTier(type) {
   var max = 0;
   Object.values(worldHexes).forEach(function(h) {
-    if (h.owner === syndicate && h.structure === type) max = Math.max(max, h.tier || 1);
+    if (h.owner === syndicate && h.structure === type && isOnline(h)) max = Math.max(max, h.tier || 1);
   });
   return max;
 }
@@ -118,7 +119,8 @@ function selectHex(h3Index) {
   } else if (data.isCitadel) {
     info += ' | <strong>ENEMY CITADEL</strong> | Def: ' + getHexDefense(h3Index, data) + ' PWR';
   } else if (data.owner === syndicate) {
-    var bName = data.structure && BUILDINGS[data.structure] ? (BUILDINGS[data.structure].name + ' (Tier ' + (data.tier || 1) + ')') : 'Empty Build Slot';
+    var constructing = data.onlineAt && data.onlineAt > Date.now();
+    var bName = constructing ? ('Under Construction: ' + BUILDINGS[data.structure].name + ' (' + Math.max(1, Math.ceil((data.onlineAt - Date.now()) / 60000)) + 'm left)') : (data.structure && BUILDINGS[data.structure] ? (BUILDINGS[data.structure].name + ' (Tier ' + (data.tier || 1) + ')') : 'Empty Build Slot');
     var gar = (data.garrison || 0) + (data.garrisonMechs || 0);
     var shielded = isHexShielded(h3Index, syndicate) ? ' | Shielded' : '';
     info += ' | <strong>' + bName + '</strong> | Def: ' + getHexDefense(h3Index, data) + ' PWR | Garrison: ' + gar + 'S' + shielded;
@@ -152,6 +154,7 @@ function renderActionButtons(h3Index, data, onSiteNow) {
       var label = data.owner === 'NPC' ? 'Annex' : 'Push ' + data.owner;
       var defTxt = getHexDefense(h3Index, data) + ' PWR' + (onSiteNow ? ' (+2 ON-SITE)' : '');
       html += '<button type="button" class="red" onclick="launchMarch(\'' + h3Index + '\', \'SIEGE\')">Siege: ' + label + ' (' + defTxt + ')</button>';
+      if (data.owner !== 'NPC') html += '<button type="button" class="green" onclick="launchMarch(\'' + h3Index + '\', \'RAID\')">Raid [' + data.owner + '] Vault (25%)</button>';
     } else {
       html += '<button type="button" disabled style="opacity:0.4">Must Border Turf</button>';
     }
@@ -180,7 +183,10 @@ function renderActionButtons(h3Index, data, onSiteNow) {
   if (data.owner === syndicate && !data.isCitadel && data.structure && BUILDINGS[data.structure]) {
     var curTier = data.tier || 1;
     var b = BUILDINGS[data.structure];
-    if (curTier < 3) {
+    var constructingHere = data.onlineAt && data.onlineAt > Date.now();
+    if (constructingHere) {
+      html += '<button type="button" disabled style="opacity:0.6">Building... ' + Math.max(1, Math.ceil((data.onlineAt - Date.now()) / 60000)) + 'm left</button>';
+    } else if (curTier < 3) {
       var upCr = Math.round(b.cr * (curTier === 1 ? 1.5 : 2.2));
       var upTib = Math.round(b.tib * (curTier === 1 ? 1.5 : 2.2));
       var costTxt = upTib > 0 ? (upCr + ' CR/' + upTib + ' TIB') : (upCr + ' CR');
@@ -236,9 +242,10 @@ function buildStructure(h3Index, type) {
     credits: syndicateData.credits - b.cr,
     tiberium: syndicateData.tiberium - b.tib
   });
-  rootRef.child('world/hexes/' + h3Index).update({ structure: type, tier: 1 });
+  var now = Date.now();
+  rootRef.child('world/hexes/' + h3Index).update({ structure: type, tier: 1, builtAt: now, onlineAt: now + CFG.BUILD_TIME_MS });
   var pwrWarn = (powerStats.used + b.pwrUse > powerStats.cap) ? ' LOW POWER - Build a Power Plant!' : '';
-  pushFeed(callsign + ' built ' + b.name + ' at ' + shortHex(h3Index) + '!' + pwrWarn);
+  pushFeed(callsign + ' started construction of ' + b.name + ' at ' + shortHex(h3Index) + ' (online in ' + Math.round(CFG.BUILD_TIME_MS / 60000) + ' min).' + pwrWarn);
   flashHex(h3Index, '#ffaa00');
 }
 
@@ -269,7 +276,7 @@ function salvageStructure(h3Index) {
     credits: syndicateData.credits + Math.round(b.cr * tier * 0.5),
     tiberium: syndicateData.tiberium + Math.round(b.tib * tier * 0.5)
   });
-  rootRef.child('world/hexes/' + h3Index).update({ structure: null, tier: 1 });
+  rootRef.child('world/hexes/' + h3Index).update({ structure: null, tier: 1, builtAt: null, onlineAt: null });
   pushFeed(callsign + ' salvaged ' + b.name + ' at ' + shortHex(h3Index) + '.');
 }
 
@@ -304,4 +311,23 @@ function collectIncome() {
   if (commandLinkActive) { cr = Math.round(cr * 1.25); tib = Math.round(tib * 1.25); }
   rootRef.child('syndicates/' + syndicate).update({ credits: syndicateData.credits + cr, tiberium: syndicateData.tiberium + tib });
   pushFeed(callsign + ' harvested +' + cr + ' CR & +' + tib + ' TIB!');
+}
+
+// ---- construction ticker: flips finished builds online (leader-elected) ----
+var constructLoopTimer = null;
+function startConstructionTicker() {
+  if (constructLoopTimer) return;
+  constructLoopTimer = setInterval(tickConstructions, 5000);
+}
+function tickConstructions() {
+  if (!isSyndicateLeader()) return;
+  Object.entries(worldHexes).forEach(function(e) {
+    var hKey = e[0], hVal = e[1];
+    if (hVal.owner === syndicate && hVal.onlineAt && hVal.onlineAt <= Date.now()) {
+      rootRef.child('world/hexes/' + hKey).update({ builtAt: null, onlineAt: null });
+      var b = BUILDINGS[hVal.structure];
+      pushFeed((b ? b.name : 'Structure') + ' online at ' + shortHex(hKey) + '!');
+      flashHex(hKey, '#00ff88');
+    }
+  });
 }
