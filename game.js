@@ -159,7 +159,9 @@ function selectHex(h3Index) {
   selectedHex = h3Index;
   var data = getHexInfo(h3Index);
   var onSiteNow = onSite(h3Index);
-  var info = '<strong>SECTOR ' + shortHex(h3Index) + '</strong> | Owner: <strong>' + data.owner + '</strong> | ' + data.resource;
+  var info = '<strong>SECTOR ' + shortHex(h3Index) + '</strong> | Owner: <strong>' + data.owner + '</strong>'
+    + (data.owner === 'NPC' && data.faction ? ' [<span style="color:#ff7a45">' + data.faction + (factionByName(data.faction) ? ' | ' + factionByName(data.faction).diff : '') + '</span>]' : '')
+    + ' | ' + data.resource;
 
   if (data.isCitadel && data.owner === syndicate) {
     var hp = syndicateData.citadelHp == null ? CFG.CITADEL_MAX_HP : syndicateData.citadelHp;
@@ -293,6 +295,7 @@ function relocateCitadel() {
   if (!playerPos || !confirm('Move Home Citadel to your current location?')) return;
   var oldHex = syndicateData.citadelHex, newHex = h3.latLngToCell(playerPos.lat, playerPos.lng, H3_RES);
   if (oldHex) rootRef.child('world/hexes/' + oldHex).remove();
+  rootRef.child('syndicates/' + syndicate).update({ citadelHp: CFG.CITADEL_MAX_HP, citadelMaxHp: CFG.CITADEL_MAX_HP });
   rootRef.child('syndicates/' + syndicate + '/citadelHex').set(newHex);
   rootRef.child('world/hexes/' + newHex).set({ owner: syndicate, isCitadel: true, resource: 'Command Citadel Core', garrison: 99, structure: null, tier: 1 });
   pushFeed(callsign + ' relocated [' + syndicate + '] Citadel!');
