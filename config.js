@@ -2,7 +2,7 @@
 // FRONTIER COMMAND v0.6.4 - CONFIG, BALANCE & SHARED STATE
 // =======================================================================
 
-var GAME_VERSION = '0.6.5';
+var GAME_VERSION = '0.7.0';
 var H3_RES = 9;
 
 var BUILDINGS = {
@@ -39,7 +39,19 @@ var CFG = {
   // so the button can't be spam-clicked. Cap = 8 hours of accrual (480 x 60s ticks).
   VAULT_CAP_TICKS: 480,
   UPKEEP_SQUAD: 10,          // CR upkeep per Strike Squad per econ tick
-  UPKEEP_MECH: 25            // CR upkeep per Heavy Mech per econ tick
+  UPKEEP_MECH: 25,           // CR upkeep per Heavy Mech per econ tick
+
+  // v0.7.0 supply lines, beacons, recon bonus & mod chips
+  RECON_CR: 50,              // one-time CR bonus for scouting a brand-new sector
+  RECON_CHIP_CHANCE: 0.10,   // chance each newly scouted sector drops a mod chip
+  SIEGE_CHIP_CHANCE: 0.25,   // chance a won siege or raid drops a mod chip
+  CHIP_ODDS: { common: 0.40, rare: 0.30, epic: 0.20, legendary: 0.10 },
+  CHIP_PWR: { common: 2, rare: 4, epic: 7, legendary: 12 }, // siege power per chip
+  BEACON_MS: 1800000,        // Orbital Target Beacon strike window (30 min)
+  BEACON_CD: 600000,         // per-commander beacon cooldown (10 min)
+  TETHER_RADAR: 2,           // assault reach beyond the nearest friendly Radar Array
+  TETHER_ALLY: 1,            // an ally this close to the target opens it too
+  TETHER_HOME: 2             // base tether from the Citadel before any Radar exists
 };
 
 // One-time resource payout for annexing an NPC sector, by its resource type
@@ -50,10 +62,29 @@ var CAPTURE_PAYOUT = {
   'Black Market Node': { cr: 240, tib: 90 }
 };
 
+// v0.7.0 mod chips: rarity roll when a drop fires + highest-held chip picker
+function rollChipRarity() {
+  var r = Math.random(), acc = 0;
+  for (var k in CFG.CHIP_ODDS) { acc += CFG.CHIP_ODDS[k]; if (r < acc) return k; }
+  return 'common';
+}
+function highestChip(chips) {
+  var order = ['legendary', 'epic', 'rare', 'common'];
+  for (var i = 0; i < order.length; i++) {
+    if (chips && chips[order[i]] > 0) return { rarity: order[i], pwr: CFG.CHIP_PWR[order[i]] };
+  }
+  return null;
+}
+function grantChip() { // +1 chip of a fresh rarity roll, race-safe via transaction
+  var rar = rollChipRarity();
+  rootRef.child('syndicates/' + syndicate + '/chips/' + rar).transaction(function(cur) { return (cur || 0) + 1; });
+  return rar;
+}
+
 // ---- shared game state (auth.js owns callsign / syndicate / db / rootRef) ----
 var playerPos = null, hasGpsLock = false, simMode = false, selectedHex = null;
 var syndicateData = { credits: 1500, tiberium: 250, squads: 3, mechs: 0, vaultCr: 0, vaultTib: 0, citadelHex: null, citadelHp: CFG.CITADEL_MAX_HP, citadelMaxHp: CFG.CITADEL_MAX_HP };
-var worldHexes = {}, livePlayers = {}, activeWaves = {}, activeMarches = {}, activeSieges = {};
+var worldHexes = {}, livePlayers = {}, liveBeacons = {}, activeWaves = {}, activeMarches = {}, activeSieges = {};
 var commandLinkActive = false;
 var waveLoopTimer = null, siegeLoopTimer = null, marchLoopTimer = null, econLoopTimer = null;
 var powerStats = { used: 0, cap: 10, lowPower: false };

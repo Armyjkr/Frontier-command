@@ -38,13 +38,14 @@ function startRealtimeSync() {
   });
   rootRef.child('world/hexes').on('value', function(snap) {
     worldHexes = snap.val() || {};
-    recalcPower(); updateHUD(); renderGrid(); renderSieges();
+    recalcPower(); updateHUD(); renderGrid(); renderSieges(); reconScan();
     if (selectedHex) selectHex(selectedHex);
   });
-  rootRef.child('players').on('value', function(snap) { livePlayers = snap.val() || {}; checkCommandLink(); renderPlayers(); });
+  rootRef.child('players').on('value', function(snap) { livePlayers = snap.val() || {}; checkCommandLink(); renderPlayers(); reconScan(); });
   rootRef.child('waves/' + syndicate).on('value', function(snap) { activeWaves = snap.val() || {}; renderWaves(); manageWaveTicker(); });
   rootRef.child('marches/' + syndicate).on('value', function(snap) { activeMarches = snap.val() || {}; renderMarches(); manageMarchTicker(); });
   rootRef.child('sieges/' + syndicate).on('value', function(snap) { activeSieges = snap.val() || {}; renderSieges(); renderGrid(); manageSiegeTicker(); });
+  rootRef.child('beacons').on('value', function(snap) { liveBeacons = snap.val() || {}; renderGrid(); if (selectedHex) selectHex(selectedHex); });
   rootRef.child('feed').limitToLast(1).on('child_added', function(snap) { if (snap.val() && snap.val().msg) log(snap.val().msg); });
   rootRef.child('dispatches').limitToLast(6).on('child_added', function(snap) {
     var d = snap.val();
@@ -95,6 +96,38 @@ function tickEconomy() {
   log('Supply drop: +' + cr + ' CR, +' + tib + ' TIB' + (commandLinkActive ? ' (Command Link bonus)' : '') + '.');
 }
 
+// v0.7.0 recon bonus: first sighting of a sector pays CR with a mod-chip chance
+var reconPending = {};
+function reconScan() {
+  if (!playerPos || typeof h3 === 'undefined' || !syndicateData.citadelHex || !livePlayers[callsign]) return;
+  var radius = hasBuilding('RADAR') ? (getHighestTier('RADAR') >= 2 ? 6 : 5) : 4;
+  var mine = livePlayers[callsign].scouted || {};
+  var fresh = h3.gridDisk(h3.latLngToCell(playerPos.lat, playerPos.lng, H3_RES), radius).filter(function(hx) {
+    return !mine[hx] && !reconPending[hx];
+  });
+  if (!fresh.length) return;
+  var scoutedUpd = {};
+  fresh.forEach(function(hx) { reconPending[hx] = Date.now(); scoutedUpd[hx] = Date.now(); });
+  rootRef.child('players/' + callsign + '/scouted').update(scoutedUpd);
+  rootRef.child('syndicates/' + syndicate).update({ credits: (syndicateData.credits || 0) + fresh.length * CFG.RECON_CR });
+  log('Recon bonus: +' + (fresh.length * CFG.RECON_CR) + ' CR for ' + fresh.length + ' new sector' + (fresh.length > 1 ? 's' : '') + '.');
+  var drops = [];
+  for (var i = 0; i < fresh.length; i++) {
+    if (Math.random() < CFG.RECON_CHIP_CHANCE) drops.push(grantChip());
+  }
+  if (drops.length) pushFeed(callsign + ' recovered a ' + drops.join(' & ') + ' mod chip while scouting!');
+}
+
+// v0.7.0 Orbital Target Beacon: free, plants while standing on the hex, opens deep strikes
+function plantBeacon(h3Index) {
+  var last = (livePlayers[callsign] || {}).lastBeacon || 0;
+  var left = CFG.BEACON_CD - (Date.now() - last);
+  if (left > 0) return log('Beacon recharging: ' + Math.ceil(left / 60000) + ' min left.');
+  rootRef.child('players/' + callsign).update({ lastBeacon: Date.now() });
+  rootRef.child('beacons/' + h3Index).set({ syndicate: syndicate, by: callsign, ts: Date.now() });
+  pushFeed(callsign + ' dropped an Orbital Target Beacon at ' + shortHex(h3Index) + ' - deep strikes open for 30 min!');
+}
+
 function recalcPower() {
   var cap = 10, used = 0;
   Object.values(worldHexes).forEach(function(h) {
@@ -143,6 +176,8 @@ function selectHex(h3Index) {
     info += ' | Defense: ' + def + ' PWR ' + (onSiteNow ? '[ON-SITE]' : '') + shieldLock;
   }
 
+  var bc = liveBeacons[h3Index];
+  if (bc && bc.syndicate === syndicate && Date.now() - bc.ts < CFG.BEACON_MS) info += ' | [BEACONED]';
   document.getElementById('sector-info').innerHTML = info;
   renderActionButtons(h3Index, data, onSiteNow);
   renderGrid();
@@ -167,6 +202,8 @@ function renderActionButtons(h3Index, data, onSiteNow) {
       var label = data.owner === 'NPC' ? 'Annex' : 'Push ' + data.owner;
       var defTxt = getHexDefense(h3Index, data) + ' PWR' + (onSiteNow ? ' (+2 ON-SITE)' : '');
       html += '<button type="button" class="red" onclick="launchMarch(\'' + h3Index + '\', \'SIEGE\')">Siege: ' + label + ' (' + defTxt + ')</button>';
+      var chipNext = highestChip(syndicateData.chips);
+      if (chipNext) html += '<button type="button" class="amber" onclick="launchMarch(\'' + h3Index + '\', \'SIEGE\', true)">Siege with ' + chipNext.rarity + ' chip (+' + chipNext.pwr + ' PWR)</button>';
       if (data.owner !== 'NPC') html += '<button type="button" class="green" onclick="launchMarch(\'' + h3Index + '\', \'RAID\')">Raid [' + data.owner + '] Vault (25%)</button>';
     } else {
       html += '<button type="button" disabled style="opacity:0.4">Must Border Turf</button>';
@@ -214,6 +251,10 @@ function renderActionButtons(h3Index, data, onSiteNow) {
   html += '<button type="button" onclick="trainSquad(' + sqdCost + ')">+1 Squad (' + sqdCost + ' CR)</button>';
   if (hasBuilding('FACTORY')) {
     html += '<button type="button" class="green" onclick="trainMech()">+1 Heavy Mech (500 CR/100 TIB)</button>';
+  }
+  if (onSiteNow && syndicateData.citadelHex) {
+    var bLeft = CFG.BEACON_CD - (Date.now() - ((livePlayers[callsign] || {}).lastBeacon || 0));
+    html += '<button type="button" class="blue" onclick="plantBeacon(\'' + h3Index + '\')">' + (bLeft > 0 ? 'Beacon Ready in ' + Math.ceil(bLeft / 60000) + 'm' : 'Plant Target Beacon') + '</button>';
   }
   html += '<button type="button" id="harvest-btn" class="green" onclick="collectIncome()">Harvest Yield (+' + Math.round(syndicateData.vaultCr || 0) + ' CR / +' + Math.round(syndicateData.vaultTib || 0) + ' TIB)</button>';
   if (syndicateData.citadelHex) {
@@ -330,6 +371,11 @@ function collectIncome() {
     _updateHUD();
     var hb = document.getElementById('harvest-btn');
     if (hb) hb.textContent = 'Harvest Yield (+' + Math.round(syndicateData.vaultCr || 0) + ' CR / +' + Math.round(syndicateData.vaultTib || 0) + ' TIB)';
+    var cv = document.getElementById('chip-val');
+    if (cv) {
+      var ch = syndicateData.chips || {};
+      cv.textContent = (ch.common || 0) + '/' + (ch.rare || 0) + '/' + (ch.epic || 0) + '/' + (ch.legendary || 0);
+    }
   };
 })();
 
