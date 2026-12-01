@@ -320,7 +320,7 @@ function renderWaves() {
 function manageWaveTicker() {
   if (!Object.keys(activeWaves).length) { if (waveLoopTimer) { clearInterval(waveLoopTimer); waveLoopTimer = null; } return; }
   if (waveLoopTimer) return;
-  marchLoopTimer = setInterval(tickWaves, CFG.WAVE_TICK_MS);
+  waveLoopTimer = setInterval(tickWaves, CFG.WAVE_TICK_MS);
 }
 
 function tickWaves() {
