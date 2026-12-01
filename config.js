@@ -1,17 +1,17 @@
 // =======================================================================
-// FRONTIER COMMAND v0.6.0 - CONFIG, BALANCE & SHARED STATE
+// FRONTIER COMMAND v0.6.2 - CONFIG, BALANCE & SHARED STATE
 // =======================================================================
 
-var GAME_VERSION = '0.6.0';
+var GAME_VERSION = '0.6.2';
 var H3_RES = 9;
 
 var BUILDINGS = {
-  POWER:    { name: 'Power Plant',  icon: 'POWER',    cls: 'power',    cr: 250, tib: 0,   pwrGen: 12, pwrUse: 0 },
-  REFINERY: { name: 'Refinery',     icon: 'REFINERY', cls: 'refinery', cr: 400, tib: 0,   pwrGen: 0,  pwrUse: 2 },
-  PRISM:    { name: 'Prism Tower',  icon: 'PRISM',    cls: 'prism',    cr: 500, tib: 100, pwrGen: 0,  pwrUse: 4 },
-  FACTORY:  { name: 'War Factory',  icon: 'FACTORY',  cls: 'factory',  cr: 600, tib: 150, pwrGen: 0,  pwrUse: 5 },
-  RADAR:    { name: 'Radar Array',  icon: 'RADAR',    cls: 'radar',    cr: 450, tib: 100, pwrGen: 0,  pwrUse: 3 },
-  SHIELD:   { name: 'Shield Gen',   icon: 'SHIELD',   cls: 'shield',   cr: 500, tib: 200, pwrGen: 0,  pwrUse: 5 }
+  POWER:    { name: 'Power Plant',  icon: 'POWER',    cls: 'power',    cr: 250, tib: 0,   pwrGen: 12, pwrUse: 0 , img: 'bld-power.webp' },
+  REFINERY: { name: 'Refinery',     icon: 'REFINERY', cls: 'refinery', cr: 400, tib: 0,   pwrGen: 0,  pwrUse: 2 , img: 'bld-refinery.webp' },
+  PRISM:    { name: 'Prism Tower',  icon: 'PRISM',    cls: 'prism',    cr: 500, tib: 100, pwrGen: 0,  pwrUse: 4 , img: 'bld-prism.webp' },
+  FACTORY:  { name: 'War Factory',  icon: 'FACTORY',  cls: 'factory',  cr: 600, tib: 150, pwrGen: 0,  pwrUse: 5 , img: 'bld-factory.webp' },
+  RADAR:    { name: 'Radar Array',  icon: 'RADAR',    cls: 'radar',    cr: 450, tib: 100, pwrGen: 0,  pwrUse: 3 , img: 'bld-radar.webp' },
+  SHIELD:   { name: 'Shield Gen',   icon: 'SHIELD',   cls: 'shield',   cr: 500, tib: 200, pwrGen: 0,  pwrUse: 5 , img: 'bld-shield.webp' }
 };
 
 var CFG = {
