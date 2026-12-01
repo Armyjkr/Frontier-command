@@ -2,7 +2,7 @@
 // WORLD: MAP, GPS, RENDER & SHARED HELPERS
 // =======================================================================
 
-var map = null, hexLayer = null, structLayer = null, squadLayer = null, vectorLayer = null, waveLayer = null, marchLayer = null, siegeLayer = null, playerMarker = null;
+var map = null, hexLayer = null, structLayer = null, squadLayer = null, vectorLayer = null, waveLayer = null, marchLayer = null, siegeLayer = null, flightLayer = null, playerMarker = null;
 
 function initMapIfNeeded() {
   if (map || typeof L === 'undefined') return;
@@ -15,6 +15,7 @@ function initMapIfNeeded() {
   waveLayer = L.layerGroup().addTo(map);
   marchLayer = L.layerGroup().addTo(map);
   siegeLayer = L.layerGroup().addTo(map);
+  flightLayer = L.layerGroup().addTo(map);
   renderGrid();
 }
 
@@ -43,7 +44,40 @@ function renderGrid() {
       L.marker([gc[0], gc[1]], { interactive: false, icon: L.divIcon({ className: '', html: '<div class="garrison-badge">' + gtag + '</div>', iconSize: [60, 16], iconAnchor: [30, 0] }) }).addTo(squadLayer);
     }
   });
+  renderIntel();
   if (typeof loadFCAssets === 'function') loadFCAssets();
+}
+
+// v0.9.0 fog of war: rival citadels & outposts stay visible anywhere on the map,
+// but their territory only renders inside your scan radius or an active recon disk.
+function renderIntel() {
+  if (!map || !hexLayer || typeof h3 === 'undefined') return;
+  var center = syndicateData.citadelHex || (playerPos ? h3.latLngToCell(playerPos.lat, playerPos.lng, H3_RES) : null);
+  var scanR = hasBuilding('RADAR') ? (getHighestTier('RADAR') >= 2 ? 6 : 5) : 4;
+  Object.entries(worldHexes).forEach(function(e) {
+    var hk = e[0], hv = e[1];
+    if (!hv || !hv.owner || (!hv.isCitadel && !hv.isOutpost)) return;
+    if (center && h3.gridDistance(center, hk) <= scanR) return;
+    var c = h3.cellToLatLng(hk);
+    var col = hv.owner === syndicate ? '#00ff88' : '#d946ef';
+    var tag = hv.isOutpost ? 'OUTPOST' : 'CITADEL';
+    L.marker([c[0], c[1]], { interactive: false, icon: L.divIcon({ className: '', html: '<div class="remote-base" style="color:' + col + ';">' + tag + ' [' + hv.owner + ']</div>', iconSize: [130, 18], iconAnchor: [65, 9] }) }).addTo(hexLayer);
+  });
+  Object.entries(activeRecons).forEach(function(e) {
+    var hk = e[0], rv = e[1];
+    if (!rv || Date.now() > (rv.until || 0)) return;
+    var col = rv.syndicate === syndicate ? '#00f0ff' : '#ffaa00';
+    h3.gridDisk(hk, CFG.RECON_RADIUS).forEach(function(nx) {
+      var nd = getHexInfo(nx);
+      var coords = h3.cellToBoundary(nx).map(function(p) { return [p[1], p[0]]; });
+      L.polygon(coords, { color: col, weight: 1, fillColor: col, fillOpacity: 0.22, dashArray: '4, 4' }).addTo(hexLayer);
+      if ((nd.garrison || 0) + (nd.garrisonMechs || 0) + (nd.garrisonRpgs || 0) > 0) {
+        var gc = h3.cellToLatLng(nx);
+        var gtag = (nd.garrison || 0) + 'S' + (nd.garrisonMechs ? '+' + nd.garrisonMechs + 'M' : '') + (nd.garrisonRpgs ? '+' + nd.garrisonRpgs + 'R' : '');
+        L.marker([gc[0], gc[1]], { interactive: false, icon: L.divIcon({ className: '', html: '<div class="garrison-badge">' + gtag + '</div>', iconSize: [60, 16], iconAnchor: [30, 0] }) }).addTo(hexLayer);
+      }
+    });
+  });
 }
 
 function renderPlayers() {
@@ -154,6 +188,7 @@ function getHexDefense(h3Index, data) {
   var base = data.owner === 'NPC' ? data.npcPower : ((data.garrison || 0) + (data.garrisonMechs || 0) * 2 + (data.garrisonRpgs || 0));
   if (data.owner !== 'NPC' && base <= 0) base = 2;
   if (data.isCitadel) base = Math.max(base, 20);
+  if (data.isOutpost) base = Math.max(base, CFG.OUTPOST_DEF);
   if (data.structure === 'PRISM' && isOnline(data)) base += (4 * tier);
   if (data.structure === 'SHIELD' && isOnline(data)) base += (3 * tier);
   if (data.owner !== 'NPC' && typeof h3 !== 'undefined') {
