@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Frontier Command // Tactical Map v0.4.1</title>
+  <title>Frontier Command // Tactical Map v0.5.0</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
   <link rel="stylesheet" href="style.css" />
   <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -15,7 +15,7 @@
 
   <div id="login-modal">
     <div class="modal-box">
-      <h2>// COMMANDER UPLINK v0.4.1</h2>
+      <h2>// COMMANDER UPLINK v0.5</h2>
       <div>
         <label>CALLSIGN (E.G. TONY OR JOJO)</label>
         <input id="input-callsign" type="text" placeholder="TONY" />
@@ -40,9 +40,9 @@
       <div class="stat">SYND: <span id="syndicate-tag">WARD-HQ</span></div>
       <div class="stat amber">CR: <span id="credits">1500</span></div>
       <div class="stat">TIB: <span id="tiberium">250</span></div>
-      <div class="stat">SQD: <span id="squads">3</span></div>
-      <div class="stat green">MCH: <span id="mechs">0</span></div>
+      <div class="stat">RSV: <span id="squads">3</span>S/<span id="mechs">0</span>M</div>
       <div class="stat" id="power-stat">PWR: <span id="power-val">10/10</span></div>
+      <div class="stat" id="citadel-hp-stat"><span class="hp-label">CITADEL</span><div id="citadel-hp-bar"><div id="citadel-hp-fill"></div></div></div>
       <div id="link-badge">⚡ COMMAND LINK +25%</div>
     </div>
     <div style="display:flex; gap:6px;">
@@ -61,6 +61,9 @@
   </div>
 
   <script src="auth.js"></script>
+  <script src="config.js"></script>
+  <script src="world.js"></script>
+  <script src="war.js"></script>
   <script src="game.js"></script>
 </body>
 </html>
