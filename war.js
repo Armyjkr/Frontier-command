@@ -72,22 +72,73 @@ function launchMarch(h3Index, intent) {
   selectHex(h3Index);
 }
 
+// Road routing: marches draw along real streets when the open routing service answers,
+// falling back to the straight hex line while it loads or if it fails.
+var marchRouteCache = {};
+
+function posAlong(pts, t) {
+  if (!pts || pts.length < 2) return null;
+  var segs = [], total = 0;
+  for (var i = 1; i < pts.length; i++) {
+    var d = Math.abs(pts[i][0] - pts[i-1][0]) + Math.abs(pts[i][1] - pts[i-1][1]);
+    segs.push(d); total += d;
+  }
+  var target = total * Math.max(0, Math.min(1, t)), acc = 0;
+  for (var k = 0; k < segs.length; k++) {
+    if (acc + segs[k] >= target) {
+      var f = segs[k] > 0 ? (target - acc) / segs[k] : 0;
+      return [pts[k][0] + (pts[k+1][0] - pts[k][0]) * f, pts[k][1] + (pts[k+1][1] - pts[k][1]) * f];
+    }
+    acc += segs[k];
+  }
+  return pts[pts.length - 1];
+}
+
+function fetchRoadRoute(fromHex, toHex, cb) {
+  var key = fromHex + '|' + toHex;
+  marchRouteCache[key] = { ts: Date.now(), pts: null, pending: true };
+  if (typeof fetch === 'undefined') { if (cb) cb(false); return; }
+  var a = h3.cellToLatLng(fromHex), b = h3.cellToLatLng(toHex);
+  fetch('https://router.project-osrm.org/route/v1/driving/' + a[1] + ',' + a[0] + ';' + b[1] + ',' + b[0] + '?overview=full&geometries=geojson')
+    .then(function(r) { return r.json(); })
+    .then(function(j) {
+      var pts = null;
+      if (j && j.routes && j.routes[0] && j.routes[0].geometry && j.routes[0].geometry.coordinates && j.routes[0].geometry.coordinates.length > 1) {
+        pts = j.routes[0].geometry.coordinates.map(function(p) { return [p[1], p[0]]; });
+      }
+      marchRouteCache[key] = { ts: Date.now(), pts: pts };
+      if (cb) cb(!!pts);
+    })
+    .catch(function() { marchRouteCache[key] = { ts: Date.now(), pts: null }; if (cb) cb(false); });
+}
+
 function renderMarches() {
   if (!marchLayer || typeof h3 === 'undefined') return;
   marchLayer.clearLayers();
   Object.entries(activeMarches).forEach(function(e) {
-    var m = e[1];
+    var id = e[0], m = e[1];
     if (!m || !m.to || !m.from) return;
     var a = h3.cellToLatLng(m.from), b = h3.cellToLatLng(m.to);
-    var line = L.polyline([a, b], { color: m.intent === 'SIEGE' ? '#ff3b3b' : '#00ff88', weight: 2.5, dashArray: '8, 8', opacity: 0.85, className: 'march-line' }).addTo(marchLayer);
     var span = Math.max(1, (m.arriveAt || 0) - (m.startedAt || 0));
     var t = Math.max(0, Math.min(1, (Date.now() - (m.startedAt || 0)) / span));
-    var lat = a[0] + (b[0] - a[0]) * t, lng = a[1] + (b[1] - a[1]) * t;
     var minsLeft = Math.max(0, Math.ceil(((m.arriveAt || Date.now()) - Date.now()) / 60000));
-    L.circleMarker([lat, lng], { radius: 6, color: '#ffaa00', fillColor: '#ffaa00', fillOpacity: 0.95 })
-      .bindTooltip((m.intent === 'SIEGE' ? 'SIEGE FORCE' : 'REINFORCEMENTS') + ' ' + m.squads + 'S' + (m.mechs ? '+' + m.mechs + 'M' : '') + ' | ETA ' + minsLeft + 'm', { permanent: false, direction: 'top' })
-      .addTo(marchLayer);
-    line.bindTooltip('ETA ' + minsLeft + 'm', { permanent: false });
+    var color = m.intent === 'SIEGE' ? '#ff3b3b' : '#00ff88';
+    var tag = m.intent === 'SIEGE' ? 'SIEGE FORCE' : (m.intent === 'RAID' ? 'RAID FORCE' : 'REINFORCEMENTS');
+    var tip = tag + ' ' + m.squads + 'S' + (m.mechs ? '+' + m.mechs + 'M' : '') + ' | ETA ' + minsLeft + 'm';
+    var cached = marchRouteCache[m.from + '|' + m.to];
+    var pts = cached && cached.pts ? cached.pts : null;
+    var pos = pts ? posAlong(pts, t) : [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    var line = pts
+      ? L.polyline(pts, { color: color, weight: 3, dashArray: '8, 8', opacity: 0.9, className: 'march-line' })
+      : L.polyline([a, b], { color: color, weight: 2.5, dashArray: '8, 8', opacity: 0.85, className: 'march-line' });
+    line.bindTooltip('ETA ' + minsLeft + 'm', { permanent: false }).addTo(marchLayer);
+    if (pos) {
+      L.circleMarker(pos, { radius: 6, color: '#ffaa00', fillColor: '#ffaa00', fillOpacity: 0.95 })
+        .bindTooltip(tip, { permanent: false, direction: 'top' }).addTo(marchLayer);
+    }
+    if (!cached || (!cached.pts && !cached.pending && Date.now() - cached.ts > 120000)) {
+      fetchRoadRoute(m.from, m.to, function() { if (activeMarches[id]) renderMarches(); });
+    }
   });
 }
 
