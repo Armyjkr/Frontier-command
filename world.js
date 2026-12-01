@@ -2,7 +2,7 @@
 // WORLD: MAP, GPS, RENDER & SHARED HELPERS
 // =======================================================================
 
-var map = null, hexLayer = null, structLayer = null, squadLayer = null, vectorLayer = null, waveLayer = null, marchLayer = null, siegeLayer = null, flightLayer = null, playerMarker = null;
+var map = null, hexLayer = null, structLayer = null, squadLayer = null, vectorLayer = null, waveLayer = null, marchLayer = null, siegeLayer = null, playerMarker = null;
 
 function initMapIfNeeded() {
   if (map || typeof L === 'undefined') return;
@@ -28,7 +28,7 @@ function renderGrid() {
   var seen = h3.gridDisk(center, scanR);
   seen.forEach(function(h3Index) {
     var data = getHexInfo(h3Index);
-    var coords = h3.cellToBoundary(h3Index); // cellToBoundary already returns [lat, lng] for Leaflet; the old swap sent every hex off-map
+    var coords = h3.cellToBoundary(h3Index); // cellToBoundary already returns [lat, lng] for Leaflet; the swap sent every hex off-map
     var color = data.owner === syndicate ? '#00ff88' : (data.owner === 'NPC' ? '#3a4657' : '#d946ef');
     var fill = data.owner === syndicate ? 0.25 : (data.owner === 'NPC' ? 0.05 : 0.2);
     L.polygon(coords, { color: color, weight: 1, fillColor: color, fillOpacity: fill }).addTo(hexLayer);
@@ -128,15 +128,125 @@ function applyNewPosition() {
   if (!playerPos) { document.getElementById('sector-info').textContent = 'Acquiring live GPS fix...'; return; }
   var hex = h3.latLngToCell(playerPos.lat, playerPos.lng, H3_RES);
   broadcastPosition();
-  if (typeof reconScan === 'function') reconScan();
-  renderGrid();
-  if (!selectedHex) selectHex(hex);
-  if (typeof updateSectorInfo === 'function') updateSectorInfo(hex, getHexInfo(hex));
+  reconScan();
+  if (!selectedHex || selectedHex !== hex) selectHex(hex);
+}
+
+// SIM-WALK fallback: click the map to move your marker (default spawn Antioch, CA)
+var SIM_WALK_SPAWN = { lat: 38.0049, lng: -121.8058 };
+function toggleSimMode() {
+  simMode = !simMode;
+  document.getElementById('sim-toggle').textContent = simMode ? 'GPS: SIM' : 'GPS: LIVE';
+  if (simMode) {
+    if (gpsWatchId !== null && navigator.geolocation) { navigator.geolocation.clearWatch(gpsWatchId); gpsWatchId = null; }
+    if (!playerPos) playerPos = Object.assign({}, SIM_WALK_SPAWN);
+    log('SIM-WALK: tap the map to move. Tap Center to return.');
+    map.on('click', function(e) { playerPos = { lat: e.latlng.lat, lng: e.latlng.lng }; updateSelfMarker(); applyNewPosition(); });
+    applyNewPosition();
+  } else {
+    map.off('click');
+    log('Live GPS restored.');
+    startGpsTracking();
+  }
+}
+
+function centerOnMe() {
+  if (playerPos && map) map.setView([playerPos.lat, playerPos.lng], 16);
 }
 
 function broadcastPosition() {
-  if (!playerPos || !rootRef) return;
-  rootRef.child('players/' + callsign).update({ lat: playerPos.lat, lng: playerPos.lng, syndicate: syndicate, updatedAt: Date.now() });
+  if (!callsign || !playerPos || !rootRef) return;
+  rootRef.child('players/' + callsign).update({ callsign: callsign, syndicate: syndicate, lat: playerPos.lat, lng: playerPos.lng, updatedAt: Date.now() });
 }
 
-// (remaining helpers unchanged from v0.9.0)
+// ---- shared helpers ----
+function shortHex(h3Index) { return h3Index.slice(-5).toUpperCase(); }
+
+// A structure is offline while under construction (builtAt/onlineAt set)
+function isOnline(h) { return !h.onlineAt || h.onlineAt <= Date.now(); }
+
+function onSite(h3Index) {
+  if (!playerPos || typeof h3 === 'undefined') return false;
+  return h3.latLngToCell(playerPos.lat, playerPos.lng, H3_RES) === h3Index;
+}
+
+function isSyndicateLeader() {
+  var allies = Object.keys(livePlayers).filter(function(k) { return livePlayers[k].syndicate === syndicate; }).sort();
+  return !allies[0] || allies[0] === callsign;
+}
+
+function getHexInfo(h3Index) {
+  if (worldHexes[h3Index]) return worldHexes[h3Index];
+  var hash = 0;
+  for (var i = 0; i < h3Index.length; i++) hash = ((hash << 5) - hash) + h3Index.charCodeAt(i);
+  var resources = ['Tiberium Vein', 'Vespene Vent', 'Salvage Yard', 'Black Market Node'];
+  return { owner: 'NPC', npcPower: (Math.abs(hash) % 4) + 1, resource: resources[Math.abs(hash) % resources.length], isCitadel: false, structure: null, tier: 1, garrison: 0, garrisonMechs: 0, garrisonRpgs: 0 };
+}
+
+function getHexDefense(h3Index, data) {
+  var tier = data.tier || 1;
+  var base = data.owner === 'NPC' ? data.npcPower : ((data.garrison || 0) + (data.garrisonMechs || 0) * 2 + (data.garrisonRpgs || 0));
+  if (data.owner !== 'NPC' && base <= 0) base = 2;
+  if (data.isCitadel) base = Math.max(base, 20);
+  if (data.isOutpost) base = Math.max(base, CFG.OUTPOST_DEF);
+  if (data.structure === 'PRISM' && isOnline(data)) base += (4 * tier);
+  if (data.structure === 'SHIELD' && isOnline(data)) base += (3 * tier);
+  if (data.owner !== 'NPC' && typeof h3 !== 'undefined') {
+    var adjPrism = 0;
+    h3.gridDisk(h3Index, 1).forEach(function(n) {
+      var nb = worldHexes[n];
+      if (nb && nb.owner === data.owner && nb.structure === 'PRISM' && isOnline(nb)) {
+        adjPrism = Math.max(adjPrism, CFG.PRISM_ADJ_DEF * (nb.tier || 1));
+      }
+    });
+    base += adjPrism;
+  }
+  if (data.owner !== 'NPC' && data.structure !== 'SHIELD' && isHexShielded(h3Index, data.owner)) base += CFG.GARRISON_ALLY_BONUS;
+  return base;
+}
+
+function isHexShielded(h3Index, ownerSyndicate) {
+  if (typeof h3 === 'undefined') return false;
+  return h3.gridDisk(h3Index, 1).some(function(n) {
+    return worldHexes[n] && worldHexes[n].owner === ownerSyndicate && worldHexes[n].structure === 'SHIELD' && isOnline(worldHexes[n]);
+  });
+}
+
+function checkCommandLink() {
+  if (!syndicateData.citadelHex || typeof h3 === 'undefined') { commandLinkActive = false; document.getElementById('link-badge').style.display = 'none'; return; }
+  var allies = Object.values(livePlayers).filter(function(p) { return p.syndicate === syndicate && h3.latLngToCell(p.lat, p.lng, H3_RES) === syndicateData.citadelHex; });
+  commandLinkActive = allies.length >= 2;
+  document.getElementById('link-badge').style.display = commandLinkActive ? 'inline-block' : 'none';
+}
+
+function drawLaser(lat1, lng1, lat2, lng2, color) {
+  if (!vectorLayer) return;
+  var line = L.polyline([[lat1, lng1], [lat2, lng2]], { color: color, weight: 3, dashArray: '6, 6', opacity: 0.95 }).addTo(vectorLayer);
+  var pulse = L.circleMarker([lat2, lng2], { radius: 14, color: color, fillColor: color, fillOpacity: 0.35 }).addTo(vectorLayer);
+  setTimeout(function() { vectorLayer.removeLayer(line); vectorLayer.removeLayer(pulse); }, 4500);
+}
+
+function pushFeed(msg) { if (rootRef) rootRef.child('feed').push({ msg: msg, ts: Date.now() }); }
+
+function log(msg) { var el = document.getElementById('log'); if (el) el.textContent = '> ' + msg; }
+
+function updateHUD() {
+  document.getElementById('credits').textContent = syndicateData.credits || 0;
+  document.getElementById('tiberium').textContent = syndicateData.tiberium || 0;
+  document.getElementById('squads').textContent = syndicateData.squads || 0;
+  document.getElementById('mechs').textContent = syndicateData.mechs || 0;
+  var rEl = document.getElementById('rpgs'); if (rEl) rEl.textContent = syndicateData.rpgs || 0;
+  var pEl = document.getElementById('power-val');
+  var pStat = document.getElementById('power-stat');
+  pEl.textContent = powerStats.used + '/' + powerStats.cap;
+  pStat.className = powerStats.lowPower ? 'stat red' : 'stat';
+  var bar = document.getElementById('citadel-hp-fill');
+  if (bar) {
+    var hp = syndicateData.citadelHp == null ? CFG.CITADEL_MAX_HP : syndicateData.citadelHp;
+    var pct = Math.max(0, Math.min(100, Math.round((hp / CFG.CITADEL_MAX_HP) * 100)));
+    bar.style.width = pct + '%';
+    bar.style.background = pct > 60 ? '#00ff88' : (pct > 30 ? '#ffaa00' : '#ff3b3b');
+  }
+  var stat = document.getElementById('citadel-hp-stat');
+  if (stat) stat.style.display = syndicateData.citadelHex ? 'inline-block' : 'none';
+}
