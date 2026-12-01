@@ -47,7 +47,7 @@ function npcWarTick() {
   if (typeof rootRef === 'undefined' || !rootRef || !callsign) return;
   if (typeof isSyndicateLeader !== 'function' || !isSyndicateLeader()) return;
   if (!syndicateData.citadelHex || typeof h3 === 'undefined') return;
-  if (Object.keys(worldHexes).length < 10) return;
+  if (Object.keys(worldHexes).length < 3) return;
   npcSeedIfNeeded(function () {
     npcStepArmies();
     npcGrowFactions();
