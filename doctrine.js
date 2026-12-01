@@ -34,7 +34,7 @@
   '<p class="d-sub">Frontier Command v0.9 tutorial, rules &amp; field reference</p>' +
   '<button class="d-close" onclick="closeDoctrine()">CLOSE</button>' +
   '<div class="doctrine-chips">' +
-    '<a href="#d-quick">Quick Start</a><a href="#d-map">The Map</a><a href="#d-econ">Economy</a><a href="#d-bld">Buildings</a><a href="#d-army">Armies</a><a href="#d-march">Marches &amp; Supply</a><a href="#d-war">Combat</a><a href="#d-def">Defense &amp; Waves</a><a href="#d-intel">Intel &amp; Chips</a><a href="#d-coop">Co-Op</a>' +
+    '<a href="#d-quick">Quick Start</a><a href="#d-map">The Map</a><a href="#d-econ">Economy</a><a href="#d-bld">Buildings</a><a href="#d-army">Armies</a><a href="#d-march">Marches &amp; Supply</a><a href="#d-war">Combat</a><a href="#d-def">Defense &amp; Waves</a><a href="#d-intel">Intel &amp; Chips</a><a href="#d-npc">NPC Warlords</a><a href="#d-coop">Co-Op</a>' +
   '</div>' +
 
   '<h3 id="d-quick">QUICK START</h3>' +
@@ -136,6 +136,15 @@
     '<li>Chips stack in the HUD (CHIPS: C/R/E/L). The <em>Siege with chip</em> button burns your best-held chip for its bonus on that one assault. Choose the moment.</li>' +
   '</ul>' +
 
+  '<h3 id="d-npc">NPC WARLORDS</h3>' +
+  '<p>The frontier is contested by three automated warlord factions: <strong>RUST HORDE</strong> (EASY), <strong>CRIMSON ORDERS</strong> (NORMAL) and <strong>VOID SYNDICATE</strong> (HARD). Their territory shows as colored dashed borders over red NPC hexes, and their armies march on the map.</p>' +
+  '<ul>' +
+    '<li><strong>They grow:</strong> every couple of minutes a warlord annexes a neighboring unclaimed sector, so the frontier keeps shifting under your feet.</li>' +
+    '<li><strong>They attack:</strong> warlord columns march one sector per minute at the weakest border sector they can reach. Column strength scales with difficulty: Easy about 8 power, Normal about 14, Hard about 22. The feed shouts <strong>WAR ALERT</strong> when a column marches.</li>' +
+    '<li><strong>Hold the line:</strong> garrisons and Prism Towers are your wall. A column that loses its assault shatters on the hex.</li>' +
+    '<li><strong>Take it back:</strong> a sector the warlords overrun or annex can be re-sieged like any NPC hex, salvage included.</li>' +
+    '<li>The war moves while commanders are online; the syndicate leader\'s device drives the warlords.</li>' +
+  '</ul>' +
   '<h3 id="d-coop">CO-OP &amp; SYNDICATE</h3>' +
   '<ul>' +
     '<li>Everyone under the <strong>same Syndicate tag</strong> shares one vault, one reserve pool and one territory.</li>' +
