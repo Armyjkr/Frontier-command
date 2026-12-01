@@ -7,6 +7,8 @@ var map = null, hexLayer = null, structLayer = null, squadLayer = null, vectorLa
 function initMapIfNeeded() {
   if (map || typeof L === 'undefined') return;
   map = L.map('map', { zoomControl: false, attributionControl: false }).setView([38.0049, -121.8058], 15);
+  map.on('zoom zoomend', applySpriteScale);
+  applySpriteScale();
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
   hexLayer = L.layerGroup().addTo(map);
   structLayer = L.layerGroup().addTo(map);
@@ -29,9 +31,16 @@ function renderGrid() {
   seen.forEach(function(h3Index) {
     var data = getHexInfo(h3Index);
     var coords = h3.cellToBoundary(h3Index); // cellToBoundary already returns [lat, lng] for Leaflet; the swap sent every hex off-map
-    var color = data.owner === syndicate ? '#00ff88' : (data.owner === 'NPC' ? '#3a4657' : '#d946ef');
-    var fill = data.owner === syndicate ? 0.25 : (data.owner === 'NPC' ? 0.05 : 0.2);
-    L.polygon(coords, { color: color, weight: 1, fillColor: color, fillOpacity: fill }).addTo(hexLayer);
+    var color, fill;
+    if (data.isCitadel && data.owner === syndicate) { color = '#ffaa00'; fill = 0.45; }
+    else if (data.isCitadel) { color = '#d946ef'; fill = 0.45; }
+    else if (data.owner === syndicate) { color = '#00ff88'; fill = 0.25; }
+    else if (data.owner === 'NPC') { color = '#ff3b3b'; fill = 0.14; }
+    else { color = '#d946ef'; fill = 0.2; }
+    if (activeSieges && activeSieges[h3Index]) { color = '#ff3b3b'; fill = 0.5; }
+    if (selectedHex && h3Index === selectedHex) fill += 0.22;
+    var poly = L.polygon(coords, { color: color, weight: h3Index === selectedHex ? 3 : 1, fillColor: color, fillOpacity: fill }).addTo(hexLayer);
+    poly.on('click', function(e) { L.DomEvent.stopPropagation(e); selectHex(h3Index); });
     if (data.owner === syndicate && data.structure && BUILDINGS[data.structure]) {
       var bc = h3.cellToLatLng(h3Index);
       var constructing = data.onlineAt && data.onlineAt > Date.now();
@@ -46,6 +55,21 @@ function renderGrid() {
   });
   renderIntel();
   if (typeof loadFCAssets === 'function') loadFCAssets();
+  applySpriteScale();
+}
+
+// v0.9.2: restores the v0.6.4 feature where building sprites keep their
+// proportion to the hex grid and scale with every zoom level.
+function applySpriteScale() {
+  if (!map || !map.getZoom) return;
+  var s = Math.pow(2, map.getZoom() - 15);
+  if (s < 0.5) s = 0.5;
+  if (s > 3) s = 3;
+  var els = document.querySelectorAll('.struct-sprite');
+  for (var i = 0; i < els.length; i++) {
+    els[i].style.transform = 'scale(' + s + ')';
+    els[i].style.transformOrigin = '50% 85%';
+  }
 }
 
 // v0.9.0 fog of war: rival citadels & outposts stay visible anywhere on the map,
@@ -70,7 +94,8 @@ function renderIntel() {
     h3.gridDisk(hk, CFG.RECON_RADIUS).forEach(function(nx) {
       var nd = getHexInfo(nx);
       var coords = h3.cellToBoundary(nx);
-      L.polygon(coords, { color: col, weight: 1, fillColor: col, fillOpacity: 0.22, dashArray: '4, 4' }).addTo(hexLayer);
+      var rpoly = L.polygon(coords, { color: col, weight: 1, fillColor: col, fillOpacity: 0.22, dashArray: '4, 4' }).addTo(hexLayer);
+      rpoly.on('click', function(e) { L.DomEvent.stopPropagation(e); selectHex(nx); });
       if ((nd.garrison || 0) + (nd.garrisonMechs || 0) + (nd.garrisonRpgs || 0) > 0) {
         var gc = h3.cellToLatLng(nx);
         var gtag = (nd.garrison || 0) + 'S' + (nd.garrisonMechs ? '+' + nd.garrisonMechs + 'M' : '') + (nd.garrisonRpgs ? '+' + nd.garrisonRpgs + 'R' : '');
