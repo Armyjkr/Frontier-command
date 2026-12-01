@@ -1,4 +1,4 @@
-# FRONTIER COMMAND - GAME DESIGN & PLAYER GUIDE (v0.6.0)
+# FRONTIER COMMAND - GAME DESIGN & PLAYER GUIDE (v0.7.0)
 
 Frontier Command is a location-based multiplayer RTS played on a real-world hex map. Each syndicate claims a Home Citadel at their real GPS position, expands by sieging neighboring sectors, and fights rival syndicates and rogue waves. All game data lives under `/frontierCommand/` in the ward-family-recipes Firebase RTDB; the Arkham Kitchen recipe app is untouched.
 
@@ -15,6 +15,8 @@ Frontier Command is a location-based multiplayer RTS played on a real-world hex 
 - Unclaimed (NPC) sectors generate deterministically from the hex ID: garrison power 1-4 and one resource type (Tiberium Vein, Vespene Vent, Salvage Yard, Black Market Node).
 - Radar Array raises the visible scan radius from 4 to 5 hexes (6 at Tier 2).
 - Co-op syndicates share one treasury, one army, and blue borders. Players at the same GPS point are visually offset so markers stay visible.
+- Supply lines (v0.7.0): siege and raid targets must sit within 2 sectors of a friendly Radar Array, within 1 sector of an online ally, inside the Citadel's own 2-sector base tether, or be marked by a Target Beacon. Reinforcements are exempt.
+- Orbital Target Beacon (v0.7.0): free. Whoever stands on a hex can plant one (10 min per-commander cooldown) and it opens that hex to deep strikes for 30 minutes. Shows as [BEACONED] on the sector card.
 
 ## 3. Economy (v0.6.5 Vault Buffer)
 
@@ -71,10 +73,17 @@ Trigger Wave spawns a wave 3 sectors out (4 with Radar) that marches on your cit
 3. Their Prism towers shoot back at sieges in range (v0.6.0).
 4. Win a SIEGE: you capture the hex (empty slot, your garrison moves in). Win against a citadel: it falls and they re-found.
 5. Win a RAID: you steal 25% of their vault (cap 600 CR) and leave the hex theirs.
+6. Supply lines (v0.7.0): sieges and raids must pass the supply check at launch (see section 2); reinforcements are exempt.
+7. Spend a mod chip when launching a siege for flat bonus power on that assault (v0.7.0).
 
-## 10. Roadmap
+## 10. Recon Bonus & Mod Chips (v0.7.0)
+
+- First sighting of a sector pays a one-time recon bonus: +50 CR into the vault, with a 10% chance per sector of also dropping a mod chip.
+- Won sieges and raids drop a chip 25% of the time.
+- Rarities and odds: Common 40% (+2 PWR), Rare 30% (+4), Epic 20% (+7), Legendary 10% (+12). The HUD shows C/R/E/L counts; a chip-launched siege adds the chip's power and burns the rarest chip held.
+
+## 11. Roadmap
 
 - Android APK build (Capacitor, GitHub Actions)
 - Drug Wars: sector black-market prices and smuggling
-- Diablo-style rarity upgrade chips
 - Field Scout mode (parked)
