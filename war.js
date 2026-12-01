@@ -133,13 +133,16 @@ function renderMarches() {
       : L.polyline([a, b], { color: color, weight: 2.5, dashArray: '8, 8', opacity: 0.85, className: 'march-line' });
     line.bindTooltip('ETA ' + minsLeft + 'm', { permanent: false }).addTo(marchLayer);
     if (pos) {
-      L.circleMarker(pos, { radius: 6, color: '#ffaa00', fillColor: '#ffaa00', fillOpacity: 0.95 })
+      var usprite = m.mechs ? 'unit-mech.webp' : 'unit-infantry.webp';
+      var utag = (m.squads || 0) + 'S' + (m.mechs ? '+' + m.mechs + 'M' : '');
+      L.marker(pos, { interactive: false, icon: L.divIcon({ className: '', html: '<div class="march-sprite" data-asset="' + usprite + '">' + utag + '</div>', iconSize: [44, 58], iconAnchor: [22, 34] }) })
         .bindTooltip(tip, { permanent: false, direction: 'top' }).addTo(marchLayer);
     }
     if (!cached || (!cached.pts && !cached.pending && Date.now() - cached.ts > 120000)) {
       fetchRoadRoute(m.from, m.to, function() { if (activeMarches[id]) renderMarches(); });
     }
   });
+  if (typeof loadFCAssets === 'function') loadFCAssets();
 }
 
 function manageMarchTicker() {
@@ -317,7 +320,7 @@ function renderWaves() {
 function manageWaveTicker() {
   if (!Object.keys(activeWaves).length) { if (waveLoopTimer) { clearInterval(waveLoopTimer); waveLoopTimer = null; } return; }
   if (waveLoopTimer) return;
-  waveLoopTimer = setInterval(tickWaves, CFG.WAVE_TICK_MS);
+  marchLoopTimer = setInterval(tickWaves, CFG.WAVE_TICK_MS);
 }
 
 function tickWaves() {
