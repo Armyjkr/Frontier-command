@@ -120,7 +120,7 @@ function isSyndicateLeader() {
 function getHexInfo(h3Index) {
   if (worldHexes[h3Index]) return worldHexes[h3Index];
   var hash = 0;
-  for (var i = 0; i < h3Index.length; i++) hash = ((hash << 5) - hash) + h3.charCodeAt(i);
+  for (var i = 0; i < h3Index.length; i++) hash = ((hash << 5) - hash) + h3Index.charCodeAt(i);
   var resources = ['Tiberium Vein', 'Vespene Vent', 'Salvage Yard', 'Black Market Node'];
   return { owner: 'NPC', npcPower: (Math.abs(hash) % 4) + 1, resource: resources[Math.abs(hash) % resources.length], isCitadel: false, structure: null, tier: 1, garrison: 0, garrisonMechs: 0 };
 }
