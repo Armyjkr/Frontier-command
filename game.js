@@ -77,7 +77,7 @@ function tickEconomy() {
   // Harvest drains the buffer, so it can no longer be spam-clicked.
   var upkeep = (syndicateData.squads || 0) * CFG.UPKEEP_SQUAD + (syndicateData.mechs || 0) * CFG.UPKEEP_MECH;
   owned.forEach(function(h) {
-    if (h.owner === syndicate) {
+    if (!h.isCitadel) { // citadel wall garrison (99) is structural, not a standing army
       upkeep += (h.garrison || 0) * CFG.UPKEEP_SQUAD + (h.garrisonMechs || 0) * CFG.UPKEEP_MECH;
     }
   });
