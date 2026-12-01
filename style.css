@@ -158,6 +158,28 @@ button.active { background: var(--cyan); color: #000; }
 /* construction badge (v0.6.0) */
 .struct-icon.construction { background: #ffaa00; color: #1a1200; border-color: #ffaa00; animation: none; }
 
-/* sprite art (v0.6.2) */
-.struct-sprite { background-size: contain; background-position: center bottom; background-repeat: no-repeat; filter: drop-shadow(0 2px 3px rgba(0,0,0,0.85)); pointer-events: none; }
-.march-sprite { background-size: 40px auto; background-position: center 2px; background-repeat: no-repeat; color: #ffaa00; font-size: 9px; font-weight: bold; text-align: center; padding-top: 44px; text-shadow: 0 0 4px #000; filter: drop-shadow(0 2px 2px rgba(0,0,0,0.85)); pointer-events: none; }
+/* sprite art (v0.6.3): per-asset sizing so every image fits the hex grid.
+   The marker container is 56x56 with its anchor near bottom-center (28,46),
+   so each sprite is absolutely positioned with its base 10px above the
+   container bottom and may overflow the container. */
+.struct-sprite {
+  position: absolute; left: 50%; transform: translateX(-50%); bottom: 10px;
+  width: 56px; height: 56px;
+  background-size: contain; background-position: center bottom; background-repeat: no-repeat;
+  filter: drop-shadow(0 2px 3px rgba(0,0,0,0.85)); pointer-events: none;
+}
+.struct-sprite[data-asset="bld-citadel.webp"]  { width: 76px; height: 62px; bottom: 8px; }
+.struct-sprite[data-asset="bld-factory.webp"]  { width: 50px; height: 76px; }
+.struct-sprite[data-asset="bld-power.webp"]    { width: 70px; height: 74px; }
+.struct-sprite[data-asset="bld-prism.webp"]    { width: 44px; height: 74px; }
+.struct-sprite[data-asset="bld-radar.webp"]    { width: 36px; height: 74px; }
+.struct-sprite[data-asset="bld-refinery.webp"] { width: 78px; height: 46px; bottom: 8px; }
+.struct-sprite[data-asset="bld-shield.webp"]   { width: 42px; height: 74px; }
+.struct-sprite[data-asset="unit-infantry.webp"] { width: 30px; height: 70px; }
+.struct-sprite[data-asset="unit-mech.webp"]     { width: 50px; height: 70px; }
+.march-sprite {
+  width: 48px; height: 60px;
+  background-size: 44px auto; background-position: center top; background-repeat: no-repeat;
+  color: #ffaa00; font-size: 9px; font-weight: bold; text-align: center; padding-top: 46px;
+  text-shadow: 0 0 4px #000; filter: drop-shadow(0 2px 2px rgba(0,0,0,0.85)); pointer-events: none;
+}
