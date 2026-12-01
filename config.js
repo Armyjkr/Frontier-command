@@ -1,8 +1,8 @@
 // =======================================================================
-// FRONTIER COMMAND v0.8.0 - CONFIG, BALANCE & SHARED STATE
+// FRONTIER COMMAND v0.9.0 - CONFIG, BALANCE & SHARED STATE
 // =======================================================================
 
-var GAME_VERSION = '0.8.0';
+var GAME_VERSION = '0.9.0';
 var H3_RES = 9;
 
 var BUILDINGS = {
@@ -57,8 +57,20 @@ var CFG = {
     rpg: { sq: 0.75, me: 1.5, rpg: 1.0, str: 1.0 }   // RPG teams crack open mechs
   },
 
+  // v0.9.0 long-range ops: recon planes, transport drops, forward outposts
+  RECON_CR: 200,             // recon plane launch cost
+  RECON_TIB: 50,             // recon plane tiberium cost
+  RECON_KM_PER_MIN: 50,      // jet cruise speed (real km per game minute)
+  RECON_RADIUS: 3,           // sectors revealed around the target
+  RECON_REVEAL_MS: 900000,   // intel window (15 min)
+  RECON_CD: 900000,          // per-commander recon cooldown (15 min)
+  DROP_CR: 1500,             // transport drop cost
+  DROP_TIB: 200,             // transport drop tiberium cost
+  DROP_KM_PER_MIN: 10,       // transport speed (~600 km/h scaled)
+  OUTPOST_DEF: 10,           // a Forward Outpost holds like a small citadel
+
   // v0.7.0 supply lines, beacons, recon bonus & mod chips
-  RECON_CR: 50,              // one-time CR bonus for scouting a brand-new sector
+  RECON_BONUS_CR: 50,              // one-time CR bonus for scouting a brand-new sector
   RECON_CHIP_CHANCE: 0.10,   // chance each newly scouted sector drops a mod chip
   SIEGE_CHIP_CHANCE: 0.25,   // chance a won siege or raid drops a mod chip
   CHIP_ODDS: { common: 0.40, rare: 0.30, epic: 0.20, legendary: 0.10 },
@@ -99,11 +111,12 @@ function grantChip() { // +1 chip of a fresh rarity roll, race-safe via transact
 
 // ---- shared game state (auth.js owns callsign / syndicate / db / rootRef) ----
 var playerPos = null, hasGpsLock = false, simMode = false, selectedHex = null;
-var syndicateData = { credits: 1500, tiberium: 250, squads: 3, mechs: 0, vaultCr: 0, vaultTib: 0, citadelHex: null, citadelHp: CFG.CITADEL_MAX_HP, citadelMaxHp: CFG.CITADEL_MAX_HP };
+var syndicateData = { credits: 1500, tiberium: 250, squads: 3, mechs: 0, rpgs: 0, vaultCr: 0, vaultTib: 0, citadelHex: null, citadelHp: CFG.CITADEL_MAX_HP, citadelMaxHp: CFG.CITADEL_MAX_HP };
 var worldHexes = {}, livePlayers = {}, liveBeacons = {}, activeWaves = {}, activeMarches = {}, activeSieges = {};
+var activeRecons = {}, activeFlights = {};
 var commandLinkActive = false;
 var waveLoopTimer = null, siegeLoopTimer = null, marchLoopTimer = null, econLoopTimer = null;
 var powerStats = { used: 0, cap: 10, lowPower: false };
 var gpsWatchId = null;
 
-var map = null, hexLayer = null, structLayer = null, squadLayer = null, vectorLayer = null, waveLayer = null, marchLayer = null, siegeLayer = null, playerMarker = null;
+var map = null, hexLayer = null, structLayer = null, squadLayer = null, vectorLayer = null, waveLayer = null, marchLayer = null, siegeLayer = null, flightLayer = null, playerMarker = null;
