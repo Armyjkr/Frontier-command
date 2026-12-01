@@ -16,14 +16,14 @@ function startRealtimeSync() {
   var syndRef = rootRef.child('syndicates/' + syndicate);
   syndRef.once('value', function(snap) {
     if (!snap.exists()) {
-      syndRef.set({ credits: 1500, tiberium: 250, squads: 3, mechs: 0, citadelHex: null, citadelHp: CFG.CITADEL_MAX_HP, citadelMaxHp: CFG.CITADEL_MAX_HP });
+      syndRef.set({ credits: 1500, tiberium: 250, squads: 3, mechs: 0, rpgs: 0, citadelHex: null, citadelHp: CFG.CITADEL_MAX_HP, citadelMaxHp: CFG.CITADEL_MAX_HP });
     }
   });
   syndRef.on('value', function(snap) {
     if (snap.exists()) {
       var hadCitadel = !!syndicateData.citadelHex;
       syndicateData = Object.assign({
-        credits: 1500, tiberium: 250, squads: 3, mechs: 0,
+        credits: 1500, tiberium: 250, squads: 3, mechs: 0, rpgs: 0,
         citadelHex: null, citadelHp: CFG.CITADEL_MAX_HP, citadelMaxHp: CFG.CITADEL_MAX_HP
       }, snap.val());
       if (typeof syndicateData.citadelHp !== 'number') {
@@ -76,10 +76,10 @@ function tickEconomy() {
 
   // v0.6.5: income accrues into the Vault Buffer instead of paying out directly.
   // Harvest drains the buffer, so it can no longer be spam-clicked.
-  var upkeep = (syndicateData.squads || 0) * CFG.UPKEEP_SQUAD + (syndicateData.mechs || 0) * CFG.UPKEEP_MECH;
+  var upkeep = (syndicateData.squads || 0) * CFG.UPKEEP_SQUAD + (syndicateData.mechs || 0) * CFG.UPKEEP_MECH + (syndicateData.rpgs || 0) * CFG.UPKEEP_RPG;
   owned.forEach(function(h) {
     if (!h.isCitadel) { // citadel wall garrison (99) is structural, not a standing army
-      upkeep += (h.garrison || 0) * CFG.UPKEEP_SQUAD + (h.garrisonMechs || 0) * CFG.UPKEEP_MECH;
+      upkeep += (h.garrison || 0) * CFG.UPKEEP_SQUAD + (h.garrisonMechs || 0) * CFG.UPKEEP_MECH + (h.garrisonRpgs || 0) * CFG.UPKEEP_RPG;
     }
   });
   cr = Math.max(0, cr - upkeep);
@@ -161,19 +161,19 @@ function selectHex(h3Index) {
 
   if (data.isCitadel && data.owner === syndicate) {
     var hp = syndicateData.citadelHp == null ? CFG.CITADEL_MAX_HP : syndicateData.citadelHp;
-    info += ' | <strong>HOME CITADEL</strong> | Integrity ' + hp + '% | Reserves: ' + (syndicateData.squads || 0) + 'S/' + (syndicateData.mechs || 0) + 'M';
+    info += ' | <strong>HOME CITADEL</strong> | Integrity ' + hp + '% | Reserves: ' + (syndicateData.squads || 0) + 'S/' + (syndicateData.mechs || 0) + 'M/' + (syndicateData.rpgs || 0) + 'R';
   } else if (data.isCitadel) {
     info += ' | <strong>ENEMY CITADEL</strong> | Def: ' + getHexDefense(h3Index, data) + ' PWR';
   } else if (data.owner === syndicate) {
     var constructing = data.onlineAt && data.onlineAt > Date.now();
     var bName = constructing ? ('Under Construction: ' + BUILDINGS[data.structure].name + ' (' + Math.max(1, Math.ceil((data.onlineAt - Date.now()) / 60000)) + 'm left)') : (data.structure && BUILDINGS[data.structure] ? (BUILDINGS[data.structure].name + ' (Tier ' + (data.tier || 1) + ')') : 'Empty Build Slot');
-    var gar = (data.garrison || 0) + (data.garrisonMechs || 0);
     var shielded = isHexShielded(h3Index, syndicate) ? ' | Shielded' : '';
-    info += ' | <strong>' + bName + '</strong> | Def: ' + getHexDefense(h3Index, data) + ' PWR | Garrison: ' + gar + 'S' + shielded;
+    info += ' | <strong>' + bName + '</strong> | Def: ' + getHexDefense(h3Index, data) + ' PWR | Garrison: ' + (data.garrison || 0) + 'S/' + (data.garrisonMechs || 0) + 'M/' + (data.garrisonRpgs || 0) + 'R' + shielded;
   } else {
     var def = getHexDefense(h3Index, data);
     var shieldLock = (data.owner !== 'NPC' && data.structure !== 'SHIELD' && isHexShielded(h3Index, data.owner)) ? ' [SHIELD-LOCKED]' : '';
-    info += ' | Defense: ' + def + ' PWR ' + (onSiteNow ? '[ON-SITE]' : '') + shieldLock;
+    var compTxt = (data.garrison || data.garrisonMechs || data.garrisonRpgs) ? ' (' + (data.garrison || 0) + 'S/' + (data.garrisonMechs || 0) + 'M/' + (data.garrisonRpgs || 0) + 'R)' : '';
+    info += ' | Defense: ' + def + ' PWR' + compTxt + ' ' + (onSiteNow ? '[ON-SITE]' : '') + shieldLock;
   }
 
   var bc = liveBeacons[h3Index];
@@ -213,7 +213,7 @@ function renderActionButtons(h3Index, data, onSiteNow) {
   if (data.owner === syndicate && !data.isCitadel) {
     if (onSiteNow) {
       html += '<button type="button" class="amber" onclick="deployGarrison(\'' + h3Index + '\')">Garrison Troops Here</button>';
-      if ((data.garrison || 0) + (data.garrisonMechs || 0) > 0) {
+      if ((data.garrison || 0) + (data.garrisonMechs || 0) + (data.garrisonRpgs || 0) > 0) {
         html += '<button type="button" class="blue" onclick="recallGarrison(\'' + h3Index + '\')">Recall Garrison</button>';
       }
     } else {
@@ -249,6 +249,7 @@ function renderActionButtons(h3Index, data, onSiteNow) {
 
   var sqdCost = hasBuilding('FACTORY') ? 225 : 300;
   html += '<button type="button" onclick="trainSquad(' + sqdCost + ')">+1 Squad (' + sqdCost + ' CR)</button>';
+  html += '<button type="button" onclick="trainRPG()">+1 RPG Team (' + CFG.RPG_CR + ' CR/' + CFG.RPG_TIB + ' TIB)</button>';
   if (hasBuilding('FACTORY')) {
     html += '<button type="button" class="green" onclick="trainMech()">+1 Heavy Mech (500 CR/100 TIB)</button>';
   }
@@ -349,6 +350,17 @@ function trainMech() {
     mechs: (syndicateData.mechs || 0) + 1
   });
   pushFeed(callsign + ' rolled out +1 Heavy Mech (2x Combat Power)!');
+}
+
+// v0.8.0: RPG Teams, the rock-paper-scissors mech hunter
+function trainRPG() {
+  if (syndicateData.credits < CFG.RPG_CR || syndicateData.tiberium < CFG.RPG_TIB) return log('Need ' + CFG.RPG_CR + ' CR & ' + CFG.RPG_TIB + ' TIB.');
+  rootRef.child('syndicates/' + syndicate).update({
+    credits: syndicateData.credits - CFG.RPG_CR,
+    tiberium: syndicateData.tiberium - CFG.RPG_TIB,
+    rpgs: (syndicateData.rpgs || 0) + 1
+  });
+  pushFeed(callsign + ' trained +1 RPG Team (mech hunter, +50% vs Mechs).');
 }
 
 function collectIncome() {
