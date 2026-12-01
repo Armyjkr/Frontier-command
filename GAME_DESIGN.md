@@ -1,0 +1,79 @@
+# FRONTIER COMMAND - GAME DESIGN & PLAYER GUIDE (v0.6.0)
+
+Frontier Command is a location-based multiplayer RTS played on a real-world hex map. Each syndicate claims a Home Citadel at their real GPS position, expands by sieging neighboring sectors, and fights rival syndicates and rogue waves. All game data lives under `/frontierCommand/` in the ward-family-recipes Firebase RTDB; the Arkham Kitchen recipe app is untouched.
+
+## 1. Architecture
+
+- Zero-build static site on GitHub Pages (`Armyjkr/Frontier-command`): vanilla JS, Leaflet 1.9.4, h3-js 4.1.0, Firebase Compat 10.12.2. No build step.
+- Two-script isolation: `auth.js` (login/session) is standalone; game logic (`config.js`, `world.js`, `war.js`, `game.js`) can never break the login modal.
+- Accounts: callsign + 4-6 digit PIN, salted 64-bit hash (`CALLSIGN:PIN:FC_SALT_2026`) stored at `accounts/<CALLSIGN>`; session cached in localStorage.
+- All assets are cache-busted with `?v=0.6.0` so pushes go live instantly.
+
+## 2. The Map & Movement
+
+- H3 resolution 9 grid: ~175m sectors around your live GPS position (SIM-WALK tap-to-move mode for couch testing).
+- Unclaimed (NPC) sectors generate deterministically from the hex ID: garrison power 1-4 and one resource type (Tiberium Vein, Vespene Vent, Salvage Yard, Black Market Node).
+- Radar Array raises the visible scan radius from 4 to 5 hexes (6 at Tier 2).
+- Co-op syndicates share one treasury, one army, and blue borders. Players at the same GPS point are visually offset so markers stay visible.
+
+## 3. Economy
+
+- Credits (CR) and Tiberium (TIB) sit in a shared syndicate vault.
+- Passive supply drop every 60s: +10 CR / +3 TIB per owned hex, plus +10 CR / +4 TIB per Refinery tier. Command Link (+25%) multiplies it.
+- Harvest Yield: instant payout of 150 CR / 40 TIB per owned hex, plus 200 CR / 80 TIB per Refinery tier, x1.25 with Command Link.
+- Capturing an NPC sector pays one-time salvage by resource type (v0.6.0): Tiberium Vein 200 CR/120 TIB, Vespene Vent 260 CR/40 TIB, Salvage Yard 320 CR, Black Market Node 240 CR/90 TIB.
+
+## 4. Units & Movement
+
+- Strike Squad: 300 CR (225 CR with a War Factory), 1 combat power.
+- Heavy Mech: 500 CR / 100 TIB, War Factory required, 2 combat power, spent first in assaults.
+- Troops are physical: reserves live at the Citadel. Garrison/recall only while standing on the hex; otherwise send marches that travel 1 hex per 60s (max 6 sectors).
+- Siege marches switch to SIEGE or RAID on arrival; reinforcements garrison owned hexes.
+
+## 5. Territory & Capture
+
+- Only hexes bordering your turf can be attacked. Rival citadels CAN fall since v0.5 (drop their shield, beat the walls) but rebuilding is free.
+- Sieges tick every 5s: each side deals half its power in damage. Survivors garrison a captured hex.
+- On-site bonus: standing in the target hex adds +2 siege power.
+- RAID (v0.6.0): a raid that beats a rival-owned hex loots 25% of their vault (cap 600 CR) plus TIB share instead of capturing it.
+
+## 6. Buildings & Power
+
+Every owned non-citadel hex holds one structure, Tier 1-3, and takes 2 minutes of construction before it comes online (v0.6.0: offline builds grant no power, defense, or bonuses; the map shows a BUILD Xm badge). Salvage refunds 50% of the tier's cost. Citadel supplies 10 base power; low power halves Prism damage.
+
+| Building | Cost | Power | Effect per tier |
+|---|---|---|---|
+| Power Plant | 250 CR | +12 gen | +12 power capacity |
+| Refinery | 400 CR | -2 | +10 CR / +4 TIB per tick |
+| Prism Tower | 500 CR / 100 TIB | -4 | 4 defense, shoots waves 1 hex (T2+: 2 hexes, +1 dmg), zaps enemy sieges in range, lends +2 defense to adjacent hexes (v0.6.0) |
+| War Factory | 600 CR / 150 TIB | -5 | Cheaper squads (225), unlocks Heavy Mechs |
+| Radar Array | 450 CR / 100 TIB | -3 | +1 scan radius (T2: +2), waves spawn 4 sectors out instead of 3 |
+| Shield Gen | 500 CR / 200 TIB | -5 | Adjacent hexes +3 defense; shield-locked hexes can't be attacked until the generator falls |
+
+Upgrades: T2 costs 1.5x, T3 costs 2.2x the base cost.
+
+## 7. Defense
+
+- Garrison squads/mechs on a hex add their combat power to its defense (2 base if ungarrisoned).
+- Prism web: each adjacent friendly Prism lends +2 x tier defense to a hex under attack.
+- Shields: a neighboring friendly Shield Gen adds +3 defense unless the hex itself holds the generator.
+- Citadel: 100 HP, regenerates +2 per minute.
+
+## 8. Rogue Waves
+
+Trigger Wave spawns a wave 3 sectors out (4 with Radar) that marches on your citadel. Online Prism towers blast it per step (2 + tier damage, halved in low power, +1 with Command Link). Destroying it pays 750 CR / 200 TIB. Reaching the citadel it kills reserve squads (1 per 5 HP) or, if reserves are empty, batters citadel HP at 5 per remaining point. A destroyed citadel must be re-founded.
+
+## 9. Attacking Other Players
+
+1. March a siege or raid force from the Citadel (60s per hex).
+2. On arrival the siege ticks: your power vs their defense (garrison + prisms + shields + adjacency).
+3. Their Prism towers shoot back at sieges in range (v0.6.0).
+4. Win a SIEGE: you capture the hex (empty slot, your garrison moves in). Win against a citadel: it falls and they re-found.
+5. Win a RAID: you steal 25% of their vault (cap 600 CR) and leave the hex theirs.
+
+## 10. Roadmap
+
+- Android APK build (Capacitor, GitHub Actions)
+- Drug Wars: sector black-market prices and smuggling
+- Diablo-style rarity upgrade chips
+- Field Scout mode (parked)
