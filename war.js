@@ -1,5 +1,5 @@
 // =======================================================================
-// WAR: GARRISONS, MARCHES, SIEGES & ROGUE WAVES
+// WAR: GARRISONS, MARCHES, SIEGES, ROGUE WAVES & LONG-RANGE OPS
 // =======================================================================
 
 function parseCount(input, max, label) {
@@ -50,10 +50,18 @@ function recallGarrison(h3Index) {
 }
 
 // v0.7.0 supply lines: deep strikes need a friendly Radar Array within 2 sectors,
-// an ally within 1, an Orbital Target Beacon, or the Citadel's own 2-sector tether
+// an ally within 1, an Orbital Target Beacon, the Citadel's 2-sector base tether,
+// or a friendly Forward Outpost within 2 sectors (v0.9.0)
 function inSupply(h3Index) {
   if (typeof h3 === 'undefined') return true;
   if (h3.gridDistance(syndicateData.citadelHex, h3Index) <= CFG.TETHER_HOME) return true;
+  var outOk = false;
+  Object.entries(worldHexes).forEach(function(oe) {
+    if (outOk) return;
+    var ok = oe[0], ov = oe[1];
+    if (ov.owner === syndicate && ov.isOutpost && h3.gridDistance(ok, h3Index) <= CFG.TETHER_HOME) outOk = true;
+  });
+  if (outOk) return true;
   var now = Date.now();
   var keys = Object.keys(worldHexes);
   for (var i = 0; i < keys.length; i++) {
@@ -84,7 +92,7 @@ function launchMarch(h3Index, intent, useChip) {
 
   var dist = h3.gridDistance(syndicateData.citadelHex, h3Index);
   if (dist > 6) return log('Too far from the Citadel to march (max 6 sectors).');
-  if (intent !== 'REINFORCE' && !inSupply(h3Index)) return log('Out of supply: needs a Radar Array within 2 sectors, an ally within 1, or a Target Beacon there.');
+  if (intent !== 'REINFORCE' && !inSupply(h3Index)) return log('Out of supply: needs a Radar Array within 2 sectors, an ally within 1, a Target Beacon there, or a friendly Outpost within 2.');
   var chip = null;
   if (useChip && intent === 'SIEGE') {
     chip = highestChip(syndicateData.chips);
@@ -408,13 +416,13 @@ function renderSieges() {
   });
 }
 
-// Rogue waves (unchanged pathing, new citadel-damage consequences)
+// Rogue waves
 function spawnWave() {
   if (!syndicateData.citadelHex || typeof h3 === 'undefined') return;
   if (Object.keys(activeWaves).length > 0) return log('Wave already inbound!');
   var ringDist = hasBuilding('RADAR') ? 4 : 3;
   var ring = h3.gridRingUnsafe(syndicateData.citadelHex, ringDist);
-  rootRef.child('waves/' + syndicate).push({ currentHex: ring[Math.floor(Math.random() * ring.length)], hp: CFG.WAVE_HP || 14, maxHp: CFG.WAVE_HP || 14, lastStep: Date.now() });
+  rootRef.child('waves/' + syndicate).push({ currentHex: ring[Math.floor(Math.random() * ring.length)], hp: 14, maxHp: 14, lastStep: Date.now() });
   pushFeed('ALERT: Rogue Wave inbound ' + ringDist + ' sectors from [' + syndicate + '] Citadel!');
 }
 
@@ -485,5 +493,111 @@ function tickWaves() {
         }
       }
     } else waveRef.update({ currentHex: path[1], hp: newHp, lastStep: Date.now() });
+  });
+}
+
+// =======================================================================
+// LONG-RANGE OPERATIONS: RECON PLANES & TRANSPORT DROPS (v0.9.0)
+// =======================================================================
+
+var flightLoopTimer = null;
+
+function flightTimeMs(fromHex, toHex, kmPerMin) {
+  if (typeof h3 === 'undefined') return 120000;
+  var a = h3.cellToLatLng(fromHex), b = h3.cellToLatLng(toHex);
+  var dLat = (b[0] - a[0]) * 111.32, dLng = (b[1] - a[1]) * 111.32 * Math.cos(a[0] * Math.PI / 180);
+  var km = Math.sqrt(dLat * dLat + dLng * dLng);
+  return Math.max(2 * 60000, Math.round(km / kmPerMin * 60000));
+}
+
+function launchRecon(h3Index) {
+  if (!syndicateData.citadelHex) return log('Found your Citadel first.');
+  var last = (livePlayers[callsign] || {}).lastRecon || 0;
+  var left = CFG.RECON_CD - (Date.now() - last);
+  if (left > 0) return log('Recon plane recharging: ' + Math.ceil(left / 60000) + ' min left.');
+  if (syndicateData.credits < CFG.RECON_CR || syndicateData.tiberium < CFG.RECON_TIB) return log('Need ' + CFG.RECON_CR + ' CR & ' + CFG.RECON_TIB + ' TIB.');
+  rootRef.child('syndicates/' + syndicate).update({ credits: syndicateData.credits - CFG.RECON_CR, tiberium: syndicateData.tiberium - CFG.RECON_TIB });
+  rootRef.child('players/' + callsign).update({ lastRecon: Date.now() });
+  var t = flightTimeMs(syndicateData.citadelHex, h3Index, CFG.RECON_KM_PER_MIN);
+  rootRef.child('flights/' + syndicate).push({ kind: 'RECON', from: syndicateData.citadelHex, to: h3Index, startedAt: Date.now(), arriveAt: Date.now() + t });
+  pushFeed(callsign + ' launched a Recon Plane toward ' + shortHex(h3Index) + ' (ETA ' + Math.round(t / 60000) + ' min).');
+  selectHex(h3Index);
+}
+
+function launchDrop(h3Index) {
+  if (!syndicateData.citadelHex) return log('Found your Citadel first.');
+  var hasOutpost = Object.values(worldHexes).some(function(h) { return h.owner === syndicate && h.isOutpost; });
+  if (hasOutpost) return log('One active Outpost per syndicate. It must fall first.');
+  var maxS = syndicateData.squads || 0, maxM = syndicateData.mechs || 0, maxR = syndicateData.rpgs || 0;
+  if (maxS + maxM + maxR <= 0) return log('No troops in reserve at the Citadel.');
+  var n = parseCount(prompt('Squads aboard the transport (you have ' + maxS + '):', String(maxS)), maxS, 'squads');
+  var m = 0, r = 0;
+  if (maxM > 0) m = parseCount(prompt('Mechs aboard (you have ' + maxM + ', 0 for none):', '0'), maxM, 'mechs');
+  if (maxR > 0) r = parseCount(prompt('RPG Teams aboard (you have ' + maxR + ', 0 for none):', '0'), maxR, 'RPG teams');
+  if (n + m + r <= 0) return;
+  if (syndicateData.credits < CFG.DROP_CR || syndicateData.tiberium < CFG.DROP_TIB) return log('Need ' + CFG.DROP_CR + ' CR & ' + CFG.DROP_TIB + ' TIB.');
+  rootRef.child('syndicates/' + syndicate).update({
+    credits: syndicateData.credits - CFG.DROP_CR,
+    tiberium: syndicateData.tiberium - CFG.DROP_TIB,
+    squads: maxS - n, mechs: maxM - m, rpgs: maxR - r
+  });
+  var t = flightTimeMs(syndicateData.citadelHex, h3Index, CFG.DROP_KM_PER_MIN);
+  rootRef.child('flights/' + syndicate).push({ kind: 'DROP', from: syndicateData.citadelHex, to: h3Index, squads: n, mechs: m, rpgs: r, startedAt: Date.now(), arriveAt: Date.now() + t });
+  pushFeed(callsign + ' launched a Transport Drop toward ' + shortHex(h3Index) + ' with ' + n + 'S' + (m ? '+' + m + 'M' : '') + (r ? '+' + r + 'R' : '') + ' (ETA ' + Math.round(t / 60000) + ' min).');
+  selectHex(h3Index);
+}
+
+function landFlights() {
+  renderFlights();
+  if (!isSyndicateLeader()) return;
+  Object.entries(activeFlights).forEach(function(e) {
+    var id = e[0], f = e[1];
+    if (!f || !f.to) return;
+    if (Date.now() < (f.arriveAt || 0)) return;
+    rootRef.child('flights/' + syndicate + '/' + id).remove();
+    var data = getHexInfo(f.to);
+    if (f.kind === 'RECON') {
+      rootRef.child('recons/' + f.to).set({ syndicate: syndicate, by: callsign, ts: Date.now(), until: Date.now() + CFG.RECON_REVEAL_MS });
+      pushFeed('Recon Plane over ' + shortHex(f.to) + ': the area is revealed for 15 minutes.');
+      flashHex(f.to, '#00f0ff');
+      return;
+    }
+    if (data.owner === syndicate) {
+      rootRef.child('world/hexes/' + f.to).update({
+        garrison: (data.garrison || 0) + f.squads,
+        garrisonMechs: (data.garrisonMechs || 0) + f.mechs,
+        garrisonRpgs: (data.garrisonRpgs || 0) + (f.rpgs || 0)
+      });
+      pushFeed('Transport landed at our ' + shortHex(f.to) + ': garrison reinforced.');
+    } else if (data.owner !== 'NPC') {
+      pushFeed('Transport dropped onto hostile ' + shortHex(f.to) + ' - the landing force opens fire!');
+      startSiege(f.to, f.squads, f.mechs, f.rpgs || 0, 'SIEGE', 0);
+    } else {
+      rootRef.child('world/hexes/' + f.to).set({ owner: syndicate, isOutpost: true, resource: data.resource, garrison: f.squads, garrisonMechs: f.mechs || 0, garrisonRpgs: f.rpgs || 0, structure: null, tier: 1 });
+      pushFeed(callsign + ' planted [' + syndicate + '] FORWARD OUTPOST at ' + shortHex(f.to) + '! Supply tether and remote operations open from here.');
+      flashHex(f.to, '#ffaa00');
+    }
+  });
+}
+
+function manageFlightTicker() {
+  if (!Object.keys(activeFlights).length) { if (flightLoopTimer) { clearInterval(flightLoopTimer); flightLoopTimer = null; } return; }
+  if (flightLoopTimer) return;
+  flightLoopTimer = setInterval(landFlights, 5000);
+}
+
+function renderFlights() {
+  if (!flightLayer || typeof h3 === 'undefined') return;
+  flightLayer.clearLayers();
+  Object.entries(activeFlights).forEach(function(e) {
+    var f = e[1];
+    if (!f || !f.to || !f.from) return;
+    var a = h3.cellToLatLng(f.from), b = h3.cellToLatLng(f.to);
+    var span = Math.max(1, (f.arriveAt || 0) - (f.startedAt || 0));
+    var t = Math.max(0, Math.min(1, (Date.now() - (f.startedAt || 0)) / span));
+    var color = f.kind === 'RECON' ? '#00f0ff' : '#ffaa00';
+    var pos = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    L.polyline([a, b], { color: color, weight: 2, dashArray: '2, 10', opacity: 0.7 }).bindTooltip(f.kind === 'RECON' ? 'RECON PLANE' : 'TRANSPORT', { permanent: false }).addTo(flightLayer);
+    L.marker(pos, { interactive: false, icon: L.divIcon({ className: '', html: '<div class="march-sprite" style="color:' + color + ';">' + (f.kind === 'RECON' ? 'RECON' : 'DROP') + '</div>', iconSize: [60, 24], iconAnchor: [30, 12] }) }).addTo(flightLayer);
   });
 }
