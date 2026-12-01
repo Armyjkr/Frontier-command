@@ -16,11 +16,12 @@ Frontier Command is a location-based multiplayer RTS played on a real-world hex 
 - Radar Array raises the visible scan radius from 4 to 5 hexes (6 at Tier 2).
 - Co-op syndicates share one treasury, one army, and blue borders. Players at the same GPS point are visually offset so markers stay visible.
 
-## 3. Economy
+## 3. Economy (v0.6.5 Vault Buffer)
 
 - Credits (CR) and Tiberium (TIB) sit in a shared syndicate vault.
-- Passive supply drop every 60s: +10 CR / +3 TIB per owned hex, plus +10 CR / +4 TIB per Refinery tier. Command Link (+25%) multiplies it.
-- Harvest Yield: instant payout of 150 CR / 40 TIB per owned hex, plus 200 CR / 80 TIB per Refinery tier, x1.25 with Command Link.
+- Income accrues into a **Vault Buffer**, not the vault: every 60s tick adds +10 CR / +3 TIB per owned hex plus +10 CR / +4 TIB per Refinery tier (x1.25 with Command Link). The buffer caps at 8 hours of accrual (480 ticks at the current rate), so nothing is lost overnight but nothing is infinite.
+- **Harvest Yield** drains the buffer into the vault in one tap and resets it. The button shows the current buffer, and spam-clicking pays nothing once it is empty.
+- **Upkeep** comes off the accrual before it banks: 10 CR per Strike Squad and 25 CR per Heavy Mech per tick, reserves and garrisons both counted. Armies exist for a push, not to be hoarded forever.
 - Capturing an NPC sector pays one-time salvage by resource type (v0.6.0): Tiberium Vein 200 CR/120 TIB, Vespene Vent 260 CR/40 TIB, Salvage Yard 320 CR, Black Market Node 240 CR/90 TIB.
 
 ## 4. Units & Movement

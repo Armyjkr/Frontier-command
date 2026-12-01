@@ -72,7 +72,20 @@ function tickEconomy() {
   });
   var mult = commandLinkActive ? CFG.COMMAND_LINK_MULT : 1;
   cr = Math.round(cr * mult); tib = Math.round(tib * mult);
-  var upd = { credits: (syndicateData.credits || 0) + cr, tiberium: (syndicateData.tiberium || 0) + tib };
+
+  // v0.6.5: income accrues into the Vault Buffer instead of paying out directly.
+  // Harvest drains the buffer, so it can no longer be spam-clicked.
+  var upkeep = (syndicateData.squads || 0) * CFG.UPKEEP_SQUAD + (syndicateData.mechs || 0) * CFG.UPKEEP_MECH;
+  owned.forEach(function(h) {
+    if (h.owner === syndicate) {
+      upkeep += (h.garrison || 0) * CFG.UPKEEP_SQUAD + (h.garrisonMechs || 0) * CFG.UPKEEP_MECH;
+    }
+  });
+  cr = Math.max(0, cr - upkeep);
+  var upd = {
+    vaultCr: Math.min((syndicateData.vaultCr || 0) + cr, CFG.VAULT_CAP_TICKS * (cr + 1)),
+    vaultTib: Math.min((syndicateData.vaultTib || 0) + tib, CFG.VAULT_CAP_TICKS * (tib + 1))
+  };
   if (syndicateData.citadelHex) {
     var curHp = syndicateData.citadelHp == null ? CFG.CITADEL_MAX_HP : syndicateData.citadelHp;
     var hp = Math.min(CFG.CITADEL_MAX_HP, curHp + CFG.CITADEL_REGEN);
@@ -202,7 +215,7 @@ function renderActionButtons(h3Index, data, onSiteNow) {
   if (hasBuilding('FACTORY')) {
     html += '<button type="button" class="green" onclick="trainMech()">+1 Heavy Mech (500 CR/100 TIB)</button>';
   }
-  html += '<button type="button" class="green" onclick="collectIncome()">Harvest Yield</button>';
+  html += '<button type="button" id="harvest-btn" class="green" onclick="collectIncome()">Harvest Yield (+' + Math.round(syndicateData.vaultCr || 0) + ' CR / +' + Math.round(syndicateData.vaultTib || 0) + ' TIB)</button>';
   if (syndicateData.citadelHex) {
     html += '<button type="button" class="red" onclick="spawnWave()">Trigger Wave</button>';
   }
@@ -298,20 +311,27 @@ function trainMech() {
 }
 
 function collectIncome() {
-  var owned = Object.values(worldHexes).filter(function(h) { return h.owner === syndicate; });
-  if (!owned.length) return log('Found your Citadel first.');
-  var cr = owned.length * 150, tib = owned.length * 40;
-  owned.forEach(function(h) {
-    if (h.structure === 'REFINERY') {
-      var tier = h.tier || 1;
-      cr += 200 * tier;
-      tib += 80 * tier;
-    }
+  // v0.6.5: Harvest drains the Vault Buffer the economy has accrued over time.
+  var bufCr = Math.round(syndicateData.vaultCr || 0), bufTib = Math.round(syndicateData.vaultTib || 0);
+  if (!bufCr && !bufTib) return log('Vault buffer empty. It refills while we hold territory.');
+  rootRef.child('syndicates/' + syndicate).update({
+    credits: (syndicateData.credits || 0) + bufCr,
+    tiberium: (syndicateData.tiberium || 0) + bufTib,
+    vaultCr: 0, vaultTib: 0
   });
-  if (commandLinkActive) { cr = Math.round(cr * 1.25); tib = Math.round(tib * 1.25); }
-  rootRef.child('syndicates/' + syndicate).update({ credits: syndicateData.credits + cr, tiberium: syndicateData.tiberium + tib });
-  pushFeed(callsign + ' harvested +' + cr + ' CR & +' + tib + ' TIB!');
+  pushFeed(callsign + ' harvested +' + bufCr + ' CR & +' + bufTib + ' TIB from the vault buffer!');
 }
+
+// v0.6.5: keep the Harvest button label live with the vault buffer.
+(function() {
+  if (typeof updateHUD !== 'function') return;
+  var _updateHUD = updateHUD;
+  window.updateHUD = function() {
+    _updateHUD();
+    var hb = document.getElementById('harvest-btn');
+    if (hb) hb.textContent = 'Harvest Yield (+' + Math.round(syndicateData.vaultCr || 0) + ' CR / +' + Math.round(syndicateData.vaultTib || 0) + ' TIB)';
+  };
+})();
 
 // ---- construction ticker: flips finished builds online (leader-elected) ----
 var constructLoopTimer = null;

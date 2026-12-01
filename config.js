@@ -2,7 +2,7 @@
 // FRONTIER COMMAND v0.6.4 - CONFIG, BALANCE & SHARED STATE
 // =======================================================================
 
-var GAME_VERSION = '0.6.4';
+var GAME_VERSION = '0.6.5';
 var H3_RES = 9;
 
 var BUILDINGS = {
@@ -33,7 +33,13 @@ var CFG = {
   BUILD_TIME_MS: 120000,     // construction time for a new structure
   RAID_LOOT_PCT: 0.25,       // share of the defender's vault a successful raid steals
   RAID_LOOT_CAP: 600,        // max CR one raid can steal
-  PRISM_ADJ_DEF: 2           // defense a Prism Tower lends each adjacent friendly hex
+  PRISM_ADJ_DEF: 2,          // defense a Prism Tower lends each adjacent friendly hex
+
+  // v0.6.5 Vault Buffer economy: income accrues in a buffer that Harvest drains,
+  // so the button can't be spam-clicked. Cap = 8 hours of accrual (480 x 60s ticks).
+  VAULT_CAP_TICKS: 480,
+  UPKEEP_SQUAD: 10,          // CR upkeep per Strike Squad per econ tick
+  UPKEEP_MECH: 25            // CR upkeep per Heavy Mech per econ tick
 };
 
 // One-time resource payout for annexing an NPC sector, by its resource type
@@ -46,7 +52,7 @@ var CAPTURE_PAYOUT = {
 
 // ---- shared game state (auth.js owns callsign / syndicate / db / rootRef) ----
 var playerPos = null, hasGpsLock = false, simMode = false, selectedHex = null;
-var syndicateData = { credits: 1500, tiberium: 250, squads: 3, mechs: 0, citadelHex: null, citadelHp: CFG.CITADEL_MAX_HP, citadelMaxHp: CFG.CITADEL_MAX_HP };
+var syndicateData = { credits: 1500, tiberium: 250, squads: 3, mechs: 0, vaultCr: 0, vaultTib: 0, citadelHex: null, citadelHp: CFG.CITADEL_MAX_HP, citadelMaxHp: CFG.CITADEL_MAX_HP };
 var worldHexes = {}, livePlayers = {}, activeWaves = {}, activeMarches = {}, activeSieges = {};
 var commandLinkActive = false;
 var waveLoopTimer = null, siegeLoopTimer = null, marchLoopTimer = null, econLoopTimer = null;
