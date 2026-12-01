@@ -1,8 +1,8 @@
 // =======================================================================
-// FRONTIER COMMAND v0.6.3 - CONFIG, BALANCE & SHARED STATE
+// FRONTIER COMMAND v0.6.4 - CONFIG, BALANCE & SHARED STATE
 // =======================================================================
 
-var GAME_VERSION = '0.6.3';
+var GAME_VERSION = '0.6.4';
 var H3_RES = 9;
 
 var BUILDINGS = {

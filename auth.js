@@ -100,6 +100,7 @@ async function bootCommander() {
     localStorage.setItem('fc_callsign', callsign);
     localStorage.setItem('fc_pin', savedPin);
     localStorage.setItem('fc_syndicate', syndicate);
+    localStorage.setItem('fc_autologin', '1');
 
     document.getElementById('callsign-tag').textContent = callsign;
     document.getElementById('syndicate-tag').textContent = syndicate;
@@ -120,5 +121,14 @@ async function bootCommander() {
 
 function logoutCommander() {
   localStorage.removeItem('fc_pin');
+  localStorage.removeItem('fc_autologin');
   location.reload();
+}
+
+// v0.6.4: saved uplink — returning commanders connect automatically on load.
+if (localStorage.getItem('fc_callsign') && localStorage.getItem('fc_pin') && localStorage.getItem('fc_autologin') === '1') {
+  setTimeout(function() {
+    var m = document.getElementById('login-modal');
+    if (m && m.style.display !== 'none') bootCommander();
+  }, 300);
 }

@@ -4,9 +4,21 @@
 
 function startGameWorld_ready() { return typeof startGameWorld === 'function'; }
 
+// v0.6.4: buildings and units scale with the map so they keep their
+// proportion to the hex grid at every zoom level.
+function applySpriteScale() {
+  if (!map || !map.getZoom) return;
+  var s = Math.pow(2, map.getZoom() - 16);
+  if (s < 0.35) s = 0.35;
+  if (s > 4) s = 4;
+  document.documentElement.style.setProperty('--scl', s);
+}
+
 function initMapIfNeeded() {
   if (map || typeof L === 'undefined') return;
   map = L.map('map', { zoomControl: false }).setView([38.0049, -121.8058], 16);
+  map.on('zoom zoomend', applySpriteScale);
+  applySpriteScale();
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
   hexLayer = L.layerGroup().addTo(map);
   structLayer = L.layerGroup().addTo(map);
@@ -108,7 +120,7 @@ function isSyndicateLeader() {
 function getHexInfo(h3Index) {
   if (worldHexes[h3Index]) return worldHexes[h3Index];
   var hash = 0;
-  for (var i = 0; i < h3Index.length; i++) hash = ((hash << 5) - hash) + h3Index.charCodeAt(i);
+  for (var i = 0; i < h3Index.length; i++) hash = ((hash << 5) - hash) + h3.charCodeAt(i);
   var resources = ['Tiberium Vein', 'Vespene Vent', 'Salvage Yard', 'Black Market Node'];
   return { owner: 'NPC', npcPower: (Math.abs(hash) % 4) + 1, resource: resources[Math.abs(hash) % resources.length], isCitadel: false, structure: null, tier: 1, garrison: 0, garrisonMechs: 0 };
 }
