@@ -58,18 +58,15 @@ function renderGrid() {
   applySpriteScale();
 }
 
-// v0.9.2: restores the v0.6.4 feature where building sprites keep their
-// proportion to the hex grid and scale with every zoom level.
+// v0.9.3: buildings scale with map zoom through the --scl CSS variable the
+// stylesheet already consumes (v0.6.4 recipe), so every sprite stays pinned to
+// its hex and only resizes; nothing gets a manual transform any more.
 function applySpriteScale() {
   if (!map || !map.getZoom) return;
-  var s = Math.pow(2, map.getZoom() - 15);
-  if (s < 0.5) s = 0.5;
-  if (s > 3) s = 3;
-  var els = document.querySelectorAll('.struct-sprite');
-  for (var i = 0; i < els.length; i++) {
-    els[i].style.transform = 'scale(' + s + ')';
-    els[i].style.transformOrigin = '50% 85%';
-  }
+  var s = Math.pow(2, map.getZoom() - 16);
+  if (s < 0.35) s = 0.35;
+  if (s > 4) s = 4;
+  document.documentElement.style.setProperty('--scl', s);
 }
 
 // v0.9.0 fog of war: rival citadels & outposts stay visible anywhere on the map,
