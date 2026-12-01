@@ -16,30 +16,34 @@ function deployGarrison(h3Index) {
   var maxS = syndicateData.squads || 0;
   if (maxS <= 0) return log('No squads in reserve at the Citadel.');
   var n = parseCount(prompt('Deploy squads to garrison (you have ' + maxS + '):', '1'), maxS, 'squads');
-  var m = 0;
+  var m = 0, r = 0;
   if ((syndicateData.mechs || 0) > 0) m = parseCount(prompt('Deploy mechs too? (you have ' + syndicateData.mechs + ', 0 for none):', '0'), syndicateData.mechs || 0, 'mechs');
-  if (n + m <= 0) return;
+  if ((syndicateData.rpgs || 0) > 0) r = parseCount(prompt('RPG Teams too? (you have ' + syndicateData.rpgs + ', 0 for none):', '0'), syndicateData.rpgs || 0, 'RPG teams');
+  if (n + m + r <= 0) return;
   rootRef.child('syndicates/' + syndicate).update({
     squads: (syndicateData.squads || 0) - n,
-    mechs: (syndicateData.mechs || 0) - m
+    mechs: (syndicateData.mechs || 0) - m,
+    rpgs: (syndicateData.rpgs || 0) - r
   });
   rootRef.child('world/hexes/' + h3Index).update({
     garrison: (data.garrison || 0) + n,
-    garrisonMechs: (data.garrisonMechs || 0) + m
+    garrisonMechs: (data.garrisonMechs || 0) + m,
+    garrisonRpgs: (data.garrisonRpgs || 0) + r
   });
-  pushFeed(callsign + ' garrisoned ' + n + ' squads' + (m ? ' & ' + m + ' mechs' : '') + ' at ' + shortHex(h3Index) + '.');
+  pushFeed(callsign + ' garrisoned ' + n + ' squads' + (m ? ' & ' + m + ' mechs' : '') + (r ? ' & ' + r + ' RPG teams' : '') + ' at ' + shortHex(h3Index) + '.');
   selectHex(h3Index);
 }
 
 function recallGarrison(h3Index) {
   var data = getHexInfo(h3Index);
-  var s = data.garrison || 0, m = data.garrisonMechs || 0;
-  if (s + m <= 0) return log('No garrison here.');
-  if (!confirm('Recall ' + s + ' squads' + (m ? ' & ' + m + ' mechs' : '') + ' to Citadel reserves?')) return;
-  rootRef.child('world/hexes/' + h3Index).update({ garrison: 0, garrisonMechs: 0 });
+  var s = data.garrison || 0, m = data.garrisonMechs || 0, r = data.garrisonRpgs || 0;
+  if (s + m + r <= 0) return log('No garrison here.');
+  if (!confirm('Recall ' + s + ' squads' + (m ? ' & ' + m + ' mechs' : '') + (r ? ' & ' + r + ' RPG teams' : '') + ' to Citadel reserves?')) return;
+  rootRef.child('world/hexes/' + h3Index).update({ garrison: 0, garrisonMechs: 0, garrisonRpgs: 0 });
   rootRef.child('syndicates/' + syndicate).update({
     squads: (syndicateData.squads || 0) + s,
-    mechs: (syndicateData.mechs || 0) + m
+    mechs: (syndicateData.mechs || 0) + m,
+    rpgs: (syndicateData.rpgs || 0) + r
   });
   pushFeed(callsign + ' recalled the garrison from ' + shortHex(h3Index) + '.');
   selectHex(h3Index);
@@ -70,11 +74,13 @@ function launchMarch(h3Index, intent, useChip) {
   if (!syndicateData.citadelHex) return log('Found your Citadel first.');
   var maxS = syndicateData.squads || 0, maxM = syndicateData.mechs || 0;
   if (maxS + maxM <= 0) return log('No troops in reserve at the Citadel.');
+  var maxR = syndicateData.rpgs || 0;
   var label = intent === 'SIEGE' ? 'send to siege' : (intent === 'RAID' ? 'send on a raid' : 'send as reinforcement');
   var n = parseCount(prompt('Squads to ' + label + ' (you have ' + maxS + '):', intent === 'SIEGE' ? String(maxS) : '1'), maxS, 'squads');
-  var m = 0;
+  var m = 0, r = 0;
   if (maxM > 0) m = parseCount(prompt('Mechs to ' + label + ' (you have ' + maxM + ', 0 for none):', intent === 'SIEGE' ? String(maxM) : '0'), maxM, 'mechs');
-  if (n + m <= 0) return;
+  if (maxR > 0) r = parseCount(prompt('RPG Teams to ' + label + ' (you have ' + maxR + ', 0 for none):', '0'), maxR, 'RPG teams');
+  if (n + m + r <= 0) return;
 
   var dist = h3.gridDistance(syndicateData.citadelHex, h3Index);
   if (dist > 6) return log('Too far from the Citadel to march (max 6 sectors).');
@@ -87,11 +93,12 @@ function launchMarch(h3Index, intent, useChip) {
   var now = Date.now();
   rootRef.child('syndicates/' + syndicate).update({
     squads: maxS - n,
-    mechs: maxM - m
+    mechs: maxM - m,
+    rpgs: maxR - r
   });
   rootRef.child('marches/' + syndicate).push({
     from: syndicateData.citadelHex, to: h3Index,
-    squads: n, mechs: m, intent: intent,
+    squads: n, mechs: m, rpgs: r, intent: intent,
     chipPwr: chip ? chip.pwr : 0,
     startedAt: now, arriveAt: now + dist * CFG.MARCH_STEP_MS
   });
@@ -100,7 +107,7 @@ function launchMarch(h3Index, intent, useChip) {
     ch[chip.rarity] = Math.max(0, (ch[chip.rarity] || 0) - 1);
     rootRef.child('syndicates/' + syndicate + '/chips').set(ch);
   }
-  pushFeed(callsign + ' dispatched ' + n + ' squads' + (m ? ' & ' + m + ' mechs' : '') + (intent === 'SIEGE' ? ' to SIEGE ' : (intent === 'RAID' ? ' to RAID ' : ' to reinforce ')) + shortHex(h3Index) + ' (' + dist + ' sectors out)' + (chip ? ' with a ' + chip.rarity + ' chip (+' + chip.pwr + ' PWR)' : '') + '.');
+  pushFeed(callsign + ' dispatched ' + n + ' squads' + (m ? ' & ' + m + ' mechs' : '') + (r ? ' & ' + r + ' RPG teams' : '') + (intent === 'SIEGE' ? ' to SIEGE ' : (intent === 'RAID' ? ' to RAID ' : ' to reinforce ')) + shortHex(h3Index) + ' (' + dist + ' sectors out)' + (chip ? ' with a ' + chip.rarity + ' chip (+' + chip.pwr + ' PWR)' : '') + '.');
   selectHex(h3Index);
 }
 
@@ -156,7 +163,7 @@ function renderMarches() {
     var minsLeft = Math.max(0, Math.ceil(((m.arriveAt || Date.now()) - Date.now()) / 60000));
     var color = m.intent === 'SIEGE' ? '#ff3b3b' : '#00ff88';
     var tag = m.intent === 'SIEGE' ? 'SIEGE FORCE' : (m.intent === 'RAID' ? 'RAID FORCE' : 'REINFORCEMENTS');
-    var tip = tag + ' ' + m.squads + 'S' + (m.mechs ? '+' + m.mechs + 'M' : '') + ' | ETA ' + minsLeft + 'm';
+    var tip = tag + ' ' + m.squads + 'S' + (m.mechs ? '+' + m.mechs + 'M' : '') + (m.rpgs ? '+' + m.rpgs + 'R' : '') + ' | ETA ' + minsLeft + 'm';
     var cached = marchRouteCache[m.from + '|' + m.to];
     var pts = cached && cached.pts ? cached.pts : null;
     var pos = pts ? posAlong(pts, t) : [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
@@ -166,7 +173,7 @@ function renderMarches() {
     line.bindTooltip('ETA ' + minsLeft + 'm', { permanent: false }).addTo(marchLayer);
     if (pos) {
       var usprite = m.mechs ? 'unit-mech.webp' : 'unit-infantry.webp';
-      var utag = (m.squads || 0) + 'S' + (m.mechs ? '+' + m.mechs + 'M' : '');
+      var utag = (m.squads || 0) + 'S' + (m.mechs ? '+' + m.mechs + 'M' : '') + (m.rpgs ? '+' + m.rpgs + 'R' : '');
       L.marker(pos, { interactive: false, icon: L.divIcon({ className: '', html: '<div class="march-sprite" data-asset="' + usprite + '">' + utag + '</div>', iconSize: [44, 58], iconAnchor: [22, 34] }) })
         .bindTooltip(tip, { permanent: false, direction: 'top' }).addTo(marchLayer);
     }
@@ -196,40 +203,80 @@ function tickMarches() {
       if (data.owner === syndicate) {
         rootRef.child('world/hexes/' + m.to).update({
           garrison: (data.garrison || 0) + m.squads,
-          garrisonMechs: (data.garrisonMechs || 0) + m.mechs
+          garrisonMechs: (data.garrisonMechs || 0) + m.mechs,
+          garrisonRpgs: (data.garrisonRpgs || 0) + (m.rpgs || 0)
         });
-        pushFeed('Reinforcements arrived at ' + shortHex(m.to) + ': +' + m.squads + ' squads' + (m.mechs ? ' +' + m.mechs + ' mechs' : '') + '.');
+        pushFeed('Reinforcements arrived at ' + shortHex(m.to) + ': +' + m.squads + ' squads' + (m.mechs ? ' +' + m.mechs + ' mechs' : '') + (m.rpgs ? ' +' + m.rpgs + ' RPG teams' : '') + '.');
       } else {
         pushFeed('Reinforcement column lost! ' + shortHex(m.to) + ' is no longer ours.');
       }
     } else {
-      startSiege(m.to, m.squads, m.mechs, m.intent, m.chipPwr);
+      startSiege(m.to, m.squads, m.mechs, m.rpgs || 0, m.intent, m.chipPwr);
     }
     renderMarches();
   });
 }
 
-// Sieges: attacking force grinds down the defender over time
-function startSiege(hex, squads, mechs, intent, chipPwr) {
+// v0.8.0 rock-paper-scissors: composition-aware power vs a defender mix
+function multFor(unit, opp) {
+  var t = (opp.sq || 0) + (opp.me || 0) * 2 + (opp.rpg || 0) + (opp.str || 0);
+  if (t <= 0) return 1;
+  var b = CFG.UNIT_BONUS[unit];
+  return ((opp.sq || 0) * b.sq + (opp.me || 0) * 2 * b.me + (opp.rpg || 0) * b.rpg + (opp.str || 0) * b.str) / t;
+}
+function effPower(sq, me, rpg, opp) {
+  var raw = sq + me * 2 + rpg;
+  if (raw <= 0) return 0;
+  return raw * (sq * multFor('sq', opp) + me * 2 * multFor('me', opp) + rpg * multFor('rpg', opp)) / raw;
+}
+
+// Sieges: attacking force grinds down the defender over time.
+// A second force joining an active siege inside CROSSFIRE_MS merges with it
+// and the whole synchronized assault fights at CROSSFIRE_BONUS (Co-Op Crossfire).
+function startSiege(hex, squads, mechs, rpgs, intent, chipPwr) {
+  rpgs = rpgs || 0;
   var data = getHexInfo(hex);
   if (data.owner === syndicate) {
     rootRef.child('world/hexes/' + hex).update({
       garrison: (data.garrison || 0) + squads,
-      garrisonMechs: (data.garrisonMechs || 0) + mechs
+      garrisonMechs: (data.garrisonMechs || 0) + mechs,
+      garrisonRpgs: (data.garrisonRpgs || 0) + rpgs
     });
     return;
   }
   if (isHexShielded(hex, data.owner) && data.owner !== 'NPC') {
     rootRef.child('syndicates/' + syndicate).update({
       squads: (syndicateData.squads || 0) + squads,
-      mechs: (syndicateData.mechs || 0) + mechs
+      mechs: (syndicateData.mechs || 0) + mechs,
+      rpgs: (syndicateData.rpgs || 0) + rpgs
     });
     pushFeed('Siege aborted: enemy shield still stands over ' + shortHex(hex) + '. Troops returned.');
     return;
   }
-  rootRef.child('sieges/' + syndicate + '/' + hex).set({ squads: squads, mechs: mechs, chipPwr: chipPwr || 0, intent: intent || 'SIEGE', startedAt: Date.now() });
-  pushFeed((intent === 'RAID' ? 'RAID BEGUN' : 'SIEGE BEGUN') + ' at ' + shortHex(hex) + ' (' + (squads + mechs * 2 + (chipPwr || 0)) + ' PWR assault' + (chipPwr ? ' incl. chip' : '') + ').');
-  flashHex(hex, '#ff3b3b');
+  rootRef.child('sieges/' + syndicate + '/' + hex).once('value', function(snap) {
+    var prev = snap.val();
+    var now = Date.now();
+    var xf = !!(prev && now - (prev.lastJoinAt || prev.startedAt || 0) <= CFG.CROSSFIRE_MS);
+    var force = {
+      squads: (prev ? prev.squads || 0 : 0) + squads,
+      mechs: (prev ? prev.mechs || 0 : 0) + mechs,
+      rpgs: (prev ? prev.rpgs || 0 : 0) + rpgs,
+      chipPwr: Math.max(prev ? prev.chipPwr || 0 : 0, chipPwr || 0),
+      intent: intent || 'SIEGE',
+      startedAt: prev ? prev.startedAt || now : now,
+      startS: (prev ? prev.startS || prev.squads || 0 : 0) + squads,
+      startM: (prev ? prev.startM || prev.mechs || 0 : 0) + mechs,
+      startR: (prev ? prev.startR || prev.rpgs || 0 : 0) + rpgs,
+      attrApplied: prev ? prev.attrApplied || 0 : 0,
+      crossfired: (prev && prev.crossfired) || xf,
+      lastJoinAt: now
+    };
+    rootRef.child('sieges/' + syndicate + '/' + hex).set(force);
+    var pwr = Math.round(force.squads + force.mechs * 2 + force.rpgs + force.chipPwr);
+    pushFeed((force.intent === 'RAID' ? 'RAID BEGUN' : 'SIEGE BEGUN') + ' at ' + shortHex(hex) + ' (' + pwr + ' PWR assault' + (force.chipPwr ? ' incl. chip' : '') + (xf ? ', CROSSFIRE!' : '') + ').');
+    if (xf) pushFeed('CROSSFIRE! ' + callsign + ' joined the synchronized strike: +' + Math.round((CFG.CROSSFIRE_BONUS - 1) * 100) + '% damage for the whole assault.');
+    flashHex(hex, '#ff3b3b');
+  });
 }
 
 function manageSiegeTicker() {
@@ -247,7 +294,29 @@ function tickSieges() {
     var data = getHexInfo(hex);
     if (data.owner === syndicate) { ref.remove(); return; }
     var def = getHexDefense(hex, data);
-    var atk = (s.squads || 0) + (s.mechs || 0) * 2 + (s.chipPwr || 0) + (onSite(hex) ? CFG.ON_SITE_BONUS : 0);
+    // v0.8.0 attrition: after the grace window the assault force wears down every tick
+    var ticks = Math.floor((Date.now() - (s.startedAt || Date.now())) / CFG.SIEGE_TICK_MS);
+    var ns = s.squads || 0, nm = s.mechs || 0, nr = s.rpgs || 0;
+    var attrLost = 0;
+    if (ticks > CFG.ATTRITION_GRACE) {
+      var worn = Math.floor((ticks - CFG.ATTRITION_GRACE) * CFG.ATTRITION_PCT * ((s.startS != null ? s.startS : ns) + (s.startM != null ? s.startM : nm) + (s.startR != null ? s.startR : nr))) - (s.attrApplied || 0);
+      worn = Math.max(0, Math.min(worn, ns + nr + nm));
+      var takeS = Math.min(ns, worn); ns -= takeS; worn -= takeS;
+      var takeR = Math.min(nr, worn); nr -= takeR; worn -= takeR;
+      var takeM = Math.min(nm, worn); nm -= takeM;
+      attrLost = takeS + takeR + takeM;
+    }
+    // defender mix: garrison units + NPC militia; whatever is left of defense is structures
+    var dOpp = { sq: (data.owner === 'NPC' ? (data.npcPower || 0) : 0) + (data.garrison || 0), me: data.garrisonMechs || 0, rpg: data.garrisonRpgs || 0, str: 0 };
+    dOpp.str = Math.max(0, def - (dOpp.sq + dOpp.me * 2 + dOpp.rpg));
+    var aOpp = { sq: s.squads || 0, me: s.mechs || 0, rpg: s.rpgs || 0, str: 0 };
+    var atkBase = effPower(ns, nm, nr, dOpp) + (s.chipPwr || 0) + (onSite(hex) ? CFG.ON_SITE_BONUS : 0);
+    var defBase = effPower(dOpp.sq, dOpp.me, dOpp.rpg, aOpp) + dOpp.str;
+    // v0.8.0 dice: both sides roll 75-125% luck each tick; crossfire adds +25%
+    var roll = CFG.DICE_MIN + Math.random() * (CFG.DICE_MAX - CFG.DICE_MIN);
+    var defRoll = CFG.DICE_MIN + Math.random() * (CFG.DICE_MAX - CFG.DICE_MIN);
+    var atk = atkBase * roll * (s.crossfired ? CFG.CROSSFIRE_BONUS : 1);
+    var atkRaw = Math.max(1, atkBase * (s.crossfired ? CFG.CROSSFIRE_BONUS : 1));
     var zap = 0;
     if (typeof h3 !== 'undefined' && data.owner && data.owner !== 'NPC') {
       Object.entries(worldHexes).forEach(function(pEntry) {
@@ -263,11 +332,12 @@ function tickSieges() {
       });
     }
     var defDmg = Math.ceil(atk * 0.5);
-    var atkDmg = Math.ceil(def * 0.5) + zap;
+    var atkDmg = Math.ceil(defBase * defRoll * 0.5) + zap;
     var newDef = def - defDmg;
-    var lossFactor = atk > 0 ? Math.min(1, atkDmg / atk) : 1;
-    var ns = Math.max(0, Math.floor((s.squads || 0) * (1 - lossFactor)));
-    var nm = Math.max(0, Math.floor((s.mechs || 0) * (1 - lossFactor)));
+    var lossFactor = atkRaw > 0 ? Math.min(1, atkDmg / atkRaw) : 1;
+    ns = Math.max(0, Math.floor(ns * (1 - lossFactor)));
+    nm = Math.max(0, Math.floor(nm * (1 - lossFactor)));
+    nr = Math.max(0, Math.floor(nr * (1 - lossFactor)));
 
     if (newDef <= 0) {
       ref.remove();
@@ -276,7 +346,7 @@ function tickSieges() {
       if (s.intent === 'RAID' && prevOwner && prevOwner !== 'NPC') {
         rootRef.child('syndicates/' + prevOwner).once('value', function(dsnap) {
           if (!dsnap.exists()) {
-            rootRef.child('syndicates/' + syndicate).update({ squads: (syndicateData.squads || 0) + ns, mechs: (syndicateData.mechs || 0) + nm });
+            rootRef.child('syndicates/' + syndicate).update({ squads: (syndicateData.squads || 0) + ns, mechs: (syndicateData.mechs || 0) + nm, rpgs: (syndicateData.rpgs || 0) + nr });
             pushFeed('Raid at ' + shortHex(hex) + ': no vault found. Forces returned.');
             return;
           }
@@ -288,7 +358,8 @@ function tickSieges() {
             credits: (syndicateData.credits || 0) + lootCr,
             tiberium: (syndicateData.tiberium || 0) + lootTib,
             squads: (syndicateData.squads || 0) + ns,
-            mechs: (syndicateData.mechs || 0) + nm
+            mechs: (syndicateData.mechs || 0) + nm,
+            rpgs: (syndicateData.rpgs || 0) + nr
           });
           if (Math.random() < CFG.SIEGE_CHIP_CHANCE) {
             var raidDrop = grantChip();
@@ -303,7 +374,7 @@ function tickSieges() {
       if (prevOwner === 'NPC') {
         rootRef.child('syndicates/' + syndicate).update({ credits: (syndicateData.credits || 0) + pay.cr, tiberium: (syndicateData.tiberium || 0) + pay.tib });
       }
-      rootRef.child('world/hexes/' + hex).set({ owner: syndicate, isCitadel: false, resource: data.resource, garrison: ns, garrisonMechs: nm, structure: null, tier: 1 });
+      rootRef.child('world/hexes/' + hex).set({ owner: syndicate, isCitadel: false, resource: data.resource, garrison: ns, garrisonMechs: nm, garrisonRpgs: nr, structure: null, tier: 1 });
       if (Math.random() < CFG.SIEGE_CHIP_CHANCE) {
         var capDrop = grantChip();
         pushFeed(callsign + ' recovered a ' + capDrop + ' mod chip at ' + shortHex(hex) + '!');
@@ -315,13 +386,13 @@ function tickSieges() {
         rootRef.child('syndicates/' + prevOwner).update({ citadelHp: CFG.CITADEL_MAX_HP });
         pushFeed('[' + prevOwner + '] Home Citadel has fallen! They must re-found it.');
       }
-    } else if (ns + nm <= 0) {
+    } else if (ns + nm + nr <= 0) {
       ref.remove();
       pushFeed('Siege at ' + shortHex(hex) + ' collapsed under defensive fire.');
       flashHex(hex, '#ff3b3b');
     } else {
-      ref.update({ squads: ns, mechs: nm });
-      log('Siege at ' + shortHex(hex) + ': defenders at ' + Math.max(0, newDef) + ' PWR, ' + ns + 'S/' + nm + 'M still fighting.');
+      ref.update({ squads: ns, mechs: nm, rpgs: nr, attrApplied: (s.attrApplied || 0) + attrLost, lastRoll: Math.round(roll * 100) });
+      log('Siege at ' + shortHex(hex) + ': roll ' + Math.round(roll * 100) + '%' + (s.crossfired ? ' (crossfire)' : '') + ' | defenders at ' + Math.max(0, newDef) + ' PWR' + (attrLost ? ', attrition -' + attrLost : '') + ' | ' + ns + 'S/' + nm + 'M/' + nr + 'R fighting.');
     }
   });
 }
