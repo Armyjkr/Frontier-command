@@ -55,7 +55,7 @@ function enableSimFallback() {
   var btn = document.getElementById('sim-toggle');
   btn.textContent = 'SIM-WALK: ON';
   btn.classList.add('active');
-  renderGrid();
+  applyNewPosition(playerPos.lat, playerPos.lng, false);
 }
 
 function applyNewPosition(lat, lng, panMap) {
