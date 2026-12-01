@@ -75,6 +75,7 @@ function applyNewPosition(lat, lng, panMap) {
   if (playerMarker) playerMarker.setLatLng([lat, lng]);
   if (panMap && map) map.setView([lat, lng], 16);
   broadcastPosition();
+  if (typeof reconScan === 'function') reconScan();
   renderGrid();
   if (typeof h3 !== 'undefined') {
     var myHex = h3.latLngToCell(lat, lng, H3_RES);
@@ -171,7 +172,7 @@ function pushFeed(msg) { if (rootRef) rootRef.child('feed').push({ msg: msg, ts:
 
 function broadcastPosition() {
   if (!callsign || !playerPos || !rootRef) return;
-  rootRef.child('players/' + callsign).set({ callsign: callsign, syndicate: syndicate, lat: playerPos.lat, lng: playerPos.lng, updatedAt: Date.now() });
+  rootRef.child('players/' + callsign).update({ callsign: callsign, syndicate: syndicate, lat: playerPos.lat, lng: playerPos.lng, updatedAt: Date.now() });
 }
 
 function flashHex(h3Index, color) {

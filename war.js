@@ -45,8 +45,28 @@ function recallGarrison(h3Index) {
   selectHex(h3Index);
 }
 
+// v0.7.0 supply lines: deep strikes need a friendly Radar Array within 2 sectors,
+// an ally within 1, an Orbital Target Beacon, or the Citadel's own 2-sector tether
+function inSupply(h3Index) {
+  if (typeof h3 === 'undefined') return true;
+  if (h3.gridDistance(syndicateData.citadelHex, h3Index) <= CFG.TETHER_HOME) return true;
+  var now = Date.now();
+  var keys = Object.keys(worldHexes);
+  for (var i = 0; i < keys.length; i++) {
+    var hv = worldHexes[keys[i]];
+    if (hv.owner === syndicate && hv.structure === 'RADAR' && isOnline(hv) && h3.gridDistance(keys[i], h3Index) <= CFG.TETHER_RADAR) return true;
+  }
+  var pk = Object.keys(livePlayers);
+  for (var j = 0; j < pk.length; j++) {
+    var p = livePlayers[pk[j]];
+    if (p.syndicate === syndicate && p.lat && now - (p.updatedAt || 0) < 600000 && h3.gridDistance(h3.latLngToCell(p.lat, p.lng, H3_RES), h3Index) <= CFG.TETHER_ALLY) return true;
+  }
+  var bc = liveBeacons[h3Index];
+  return !!(bc && bc.syndicate === syndicate && now - bc.ts < CFG.BEACON_MS);
+}
+
 // Marches: troops travel hex by hex from the Citadel reserves (60s per hex)
-function launchMarch(h3Index, intent) {
+function launchMarch(h3Index, intent, useChip) {
   if (!syndicateData.citadelHex) return log('Found your Citadel first.');
   var maxS = syndicateData.squads || 0, maxM = syndicateData.mechs || 0;
   if (maxS + maxM <= 0) return log('No troops in reserve at the Citadel.');
@@ -58,6 +78,12 @@ function launchMarch(h3Index, intent) {
 
   var dist = h3.gridDistance(syndicateData.citadelHex, h3Index);
   if (dist > 6) return log('Too far from the Citadel to march (max 6 sectors).');
+  if (intent !== 'REINFORCE' && !inSupply(h3Index)) return log('Out of supply: needs a Radar Array within 2 sectors, an ally within 1, or a Target Beacon there.');
+  var chip = null;
+  if (useChip && intent === 'SIEGE') {
+    chip = highestChip(syndicateData.chips);
+    if (!chip) return log('No mod chips in the vault.');
+  }
   var now = Date.now();
   rootRef.child('syndicates/' + syndicate).update({
     squads: maxS - n,
@@ -66,9 +92,15 @@ function launchMarch(h3Index, intent) {
   rootRef.child('marches/' + syndicate).push({
     from: syndicateData.citadelHex, to: h3Index,
     squads: n, mechs: m, intent: intent,
+    chipPwr: chip ? chip.pwr : 0,
     startedAt: now, arriveAt: now + dist * CFG.MARCH_STEP_MS
   });
-  pushFeed(callsign + ' dispatched ' + n + ' squads' + (m ? ' & ' + m + ' mechs' : '') + (intent === 'SIEGE' ? ' to SIEGE ' : (intent === 'RAID' ? ' to RAID ' : ' to reinforce ')) + shortHex(h3Index) + ' (' + dist + ' sectors out).');
+  if (chip) {
+    var ch = Object.assign({}, syndicateData.chips || {});
+    ch[chip.rarity] = Math.max(0, (ch[chip.rarity] || 0) - 1);
+    rootRef.child('syndicates/' + syndicate + '/chips').set(ch);
+  }
+  pushFeed(callsign + ' dispatched ' + n + ' squads' + (m ? ' & ' + m + ' mechs' : '') + (intent === 'SIEGE' ? ' to SIEGE ' : (intent === 'RAID' ? ' to RAID ' : ' to reinforce ')) + shortHex(h3Index) + ' (' + dist + ' sectors out)' + (chip ? ' with a ' + chip.rarity + ' chip (+' + chip.pwr + ' PWR)' : '') + '.');
   selectHex(h3Index);
 }
 
@@ -171,14 +203,14 @@ function tickMarches() {
         pushFeed('Reinforcement column lost! ' + shortHex(m.to) + ' is no longer ours.');
       }
     } else {
-      startSiege(m.to, m.squads, m.mechs, m.intent);
+      startSiege(m.to, m.squads, m.mechs, m.intent, m.chipPwr);
     }
     renderMarches();
   });
 }
 
 // Sieges: attacking force grinds down the defender over time
-function startSiege(hex, squads, mechs, intent) {
+function startSiege(hex, squads, mechs, intent, chipPwr) {
   var data = getHexInfo(hex);
   if (data.owner === syndicate) {
     rootRef.child('world/hexes/' + hex).update({
@@ -195,8 +227,8 @@ function startSiege(hex, squads, mechs, intent) {
     pushFeed('Siege aborted: enemy shield still stands over ' + shortHex(hex) + '. Troops returned.');
     return;
   }
-  rootRef.child('sieges/' + syndicate + '/' + hex).set({ squads: squads, mechs: mechs, intent: intent || 'SIEGE', startedAt: Date.now() });
-  pushFeed((intent === 'RAID' ? 'RAID BEGUN' : 'SIEGE BEGUN') + ' at ' + shortHex(hex) + ' (' + (squads + mechs * 2) + ' PWR assault).');
+  rootRef.child('sieges/' + syndicate + '/' + hex).set({ squads: squads, mechs: mechs, chipPwr: chipPwr || 0, intent: intent || 'SIEGE', startedAt: Date.now() });
+  pushFeed((intent === 'RAID' ? 'RAID BEGUN' : 'SIEGE BEGUN') + ' at ' + shortHex(hex) + ' (' + (squads + mechs * 2 + (chipPwr || 0)) + ' PWR assault' + (chipPwr ? ' incl. chip' : '') + ').');
   flashHex(hex, '#ff3b3b');
 }
 
@@ -215,7 +247,7 @@ function tickSieges() {
     var data = getHexInfo(hex);
     if (data.owner === syndicate) { ref.remove(); return; }
     var def = getHexDefense(hex, data);
-    var atk = (s.squads || 0) + (s.mechs || 0) * 2 + (onSite(hex) ? CFG.ON_SITE_BONUS : 0);
+    var atk = (s.squads || 0) + (s.mechs || 0) * 2 + (s.chipPwr || 0) + (onSite(hex) ? CFG.ON_SITE_BONUS : 0);
     var zap = 0;
     if (typeof h3 !== 'undefined' && data.owner && data.owner !== 'NPC') {
       Object.entries(worldHexes).forEach(function(pEntry) {
@@ -258,6 +290,10 @@ function tickSieges() {
             squads: (syndicateData.squads || 0) + ns,
             mechs: (syndicateData.mechs || 0) + nm
           });
+          if (Math.random() < CFG.SIEGE_CHIP_CHANCE) {
+            var raidDrop = grantChip();
+            pushFeed(callsign + ' looted a ' + raidDrop + ' mod chip from [' + prevOwner + ']!');
+          }
           pushFeed(callsign + ' [' + syndicate + '] RAIDED [' + prevOwner + '] at ' + shortHex(hex) + ': looted ' + lootCr + ' CR & ' + lootTib + ' TIB!');
         });
         flashHex(hex, '#ffaa00');
@@ -268,6 +304,10 @@ function tickSieges() {
         rootRef.child('syndicates/' + syndicate).update({ credits: (syndicateData.credits || 0) + pay.cr, tiberium: (syndicateData.tiberium || 0) + pay.tib });
       }
       rootRef.child('world/hexes/' + hex).set({ owner: syndicate, isCitadel: false, resource: data.resource, garrison: ns, garrisonMechs: nm, structure: null, tier: 1 });
+      if (Math.random() < CFG.SIEGE_CHIP_CHANCE) {
+        var capDrop = grantChip();
+        pushFeed(callsign + ' recovered a ' + capDrop + ' mod chip at ' + shortHex(hex) + '!');
+      }
       pushFeed(callsign + ' [' + syndicate + '] CAPTURED ' + shortHex(hex) + (wasCitadel ? ' - ENEMY CITADEL DESTROYED!' : (prevOwner === 'NPC' ? ' (+' + pay.cr + ' CR, +' + pay.tib + ' TIB salvage)' : '!')));
       flashHex(hex, '#00ff88');
       if (wasCitadel && prevOwner && prevOwner !== 'NPC') {
