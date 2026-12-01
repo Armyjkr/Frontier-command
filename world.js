@@ -1,25 +1,13 @@
 // =======================================================================
-// WORLD: MAP, GPS, GRID RENDER & SHARED HELPERS
+// WORLD: MAP, GPS, RENDER & SHARED HELPERS
 // =======================================================================
 
-function startGameWorld_ready() { return typeof startGameWorld === 'function'; }
-
-// v0.6.4: buildings and units scale with the map so they keep their
-// proportion to the hex grid at every zoom level.
-function applySpriteScale() {
-  if (!map || !map.getZoom) return;
-  var s = Math.pow(2, map.getZoom() - 16);
-  if (s < 0.35) s = 0.35;
-  if (s > 4) s = 4;
-  document.documentElement.style.setProperty('--scl', s);
-}
+var map = null, hexLayer = null, structLayer = null, squadLayer = null, vectorLayer = null, waveLayer = null, marchLayer = null, siegeLayer = null, playerMarker = null;
 
 function initMapIfNeeded() {
   if (map || typeof L === 'undefined') return;
-  map = L.map('map', { zoomControl: false }).setView([38.0049, -121.8058], 16);
-  map.on('zoom zoomend', applySpriteScale);
-  applySpriteScale();
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
+  map = L.map('map', { zoomControl: false, attributionControl: false }).setView([38.0049, -121.8058], 15);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
   hexLayer = L.layerGroup().addTo(map);
   structLayer = L.layerGroup().addTo(map);
   squadLayer = L.layerGroup().addTo(map);
@@ -27,82 +15,117 @@ function initMapIfNeeded() {
   waveLayer = L.layerGroup().addTo(map);
   marchLayer = L.layerGroup().addTo(map);
   siegeLayer = L.layerGroup().addTo(map);
-  playerMarker = L.circleMarker([38.0049, -121.8058], { radius: 8, color: '#00f0ff', fillColor: '#00f0ff', fillOpacity: 0.95, className: 'player-dot' }).addTo(map);
-  map.on('click', function(e) {
-    if (!simMode) return;
-    applyNewPosition(e.latlng.lat, e.latlng.lng, false);
-    if (typeof h3 !== 'undefined') selectHex(h3.latLngToCell(e.latlng.lat, e.latlng.lng, H3_RES));
+  renderGrid();
+}
+
+function renderGrid() {
+  if (!map || !hexLayer || typeof h3 === 'undefined') return;
+  hexLayer.clearLayers(); structLayer.clearLayers(); squadLayer.clearLayers();
+  var center = syndicateData.citadelHex || (playerPos ? h3.latLngToCell(playerPos.lat, playerPos.lng, H3_RES) : null);
+  if (!center) return;
+  var scanR = hasBuilding('RADAR') ? (getHighestTier('RADAR') >= 2 ? 6 : 5) : 4;
+  var seen = h3.gridDisk(center, scanR);
+  seen.forEach(function(h3Index) {
+    var data = getHexInfo(h3Index);
+    var coords = h3.cellToBoundary(h3Index).map(function(p) { return [p[1], p[0]]; });
+    var color = data.owner === syndicate ? '#00ff88' : (data.owner === 'NPC' ? '#3a4657' : '#d946ef');
+    var fill = data.owner === syndicate ? 0.25 : (data.owner === 'NPC' ? 0.05 : 0.2);
+    L.polygon(coords, { color: color, weight: 1, fillColor: color, fillOpacity: fill }).addTo(hexLayer);
+    if (data.owner === syndicate && data.structure && BUILDINGS[data.structure]) {
+      var bc = h3.cellToLatLng(h3Index);
+      var constructing = data.onlineAt && data.onlineAt > Date.now();
+      var label = constructing ? '<div class="struct-badge build">BUILD ' + Math.max(1, Math.ceil((data.onlineAt - Date.now()) / 60000)) + 'm</div>' : '<div class="struct-badge">' + BUILDINGS[data.structure].icon + ' T' + (data.tier || 1) + '</div>';
+      L.marker([bc[0], bc[1]], { interactive: false, icon: L.divIcon({ className: '', html: '<div class="struct-sprite" data-asset="' + BUILDINGS[data.structure].img + '">' + label + '</div>', iconSize: [80, 74], iconAnchor: [40, 52] }) }).addTo(structLayer);
+    }
+    if ((data.garrison || 0) + (data.garrisonMechs || 0) + (data.garrisonRpgs || 0) > 0) {
+      var gc = h3.cellToLatLng(h3Index);
+      var gtag = (data.garrison || 0) + 'S' + (data.garrisonMechs ? '+' + data.garrisonMechs + 'M' : '') + (data.garrisonRpgs ? '+' + data.garrisonRpgs + 'R' : '');
+      L.marker([gc[0], gc[1]], { interactive: false, icon: L.divIcon({ className: '', html: '<div class="garrison-badge">' + gtag + '</div>', iconSize: [60, 16], iconAnchor: [30, 0] }) }).addTo(squadLayer);
+    }
+  });
+  if (typeof loadFCAssets === 'function') loadFCAssets();
+}
+
+function renderPlayers() {
+  if (!map || !squadLayer || typeof h3 === 'undefined') return;
+  Object.entries(livePlayers).forEach(function(e) {
+    var cs = e[0], p = e[1];
+    if (!p.lat || Date.now() - (p.updatedAt || 0) > 600000) return;
+    var hex = h3.latLngToCell(p.lat, p.lng, H3_RES);
+    var c = h3.cellToLatLng(hex);
+    var isMe = cs === callsign;
+    var color = p.syndicate === syndicate ? '#00ff88' : '#d946ef';
+    var offset = 0;
+    Object.entries(livePlayers).forEach(function(o) {
+      var oc = o[1];
+      if (o[0] !== cs && oc.lat === p.lat && oc.lng === p.lng) offset += 0.0002;
+    });
+    L.circleMarker([c[0] + offset, c[1]], { radius: 7, color: color, fillColor: color, fillOpacity: 0.9 })
+      .bindTooltip(cs + (p.syndicate ? ' [' + p.syndicate + ']' : ''), { permanent: false, direction: 'top' }).addTo(squadLayer);
+    if (isMe && !playerMarker) { /* self marker drawn by world loop */ }
   });
 }
 
+function updateSelfMarker() {
+  if (!map || !playerPos) return;
+  if (!playerMarker) playerMarker = L.circleMarker([playerPos.lat, playerPos.lng], { radius: 8, color: '#00f0ff', fillColor: '#00f0ff', fillOpacity: 1 }).addTo(map);
+  playerMarker.setLatLng([playerPos.lat, playerPos.lng]);
+}
+
+// ---- GPS tracking (stack-safe: one watch at a time) ----
+var gpsWatchId = null;
 function startGpsTracking() {
-  if (!('geolocation' in navigator)) { enableSimFallback(); return; }
-  if (gpsWatchId !== null) return;
-  navigator.geolocation.getCurrentPosition(function(pos) {
-    applyNewPosition(pos.coords.latitude, pos.coords.longitude, true);
-    hasGpsLock = true;
-    log('Live GPS locked!');
-  }, function() { enableSimFallback(); }, { enableHighAccuracy: true, timeout: 10000 });
+  if (gpsWatchId !== null && navigator.geolocation) { navigator.geolocation.clearWatch(gpsWatchId); gpsWatchId = null; }
+  if (!navigator.geolocation) { log('No GPS on this device. Use SIM-WALK mode.'); hasGpsLock = false; return; }
   gpsWatchId = navigator.geolocation.watchPosition(function(pos) {
-    if (!simMode) {
-      var firstFix = !hasGpsLock; hasGpsLock = true;
-      applyNewPosition(pos.coords.latitude, pos.coords.longitude, firstFix);
-    }
-  }, null, { enableHighAccuracy: true });
+    hasGpsLock = true;
+    playerPos = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+    updateSelfMarker();
+    applyNewPosition();
+  }, function(err) {
+    hasGpsLock = false;
+    log('GPS unavailable (' + err.message + '). Tap GPS button for SIM-WALK.');
+    applyNewPosition();
+  }, { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 });
 }
 
-function stopGpsTracking() {
-  if (gpsWatchId !== null && navigator.geolocation) {
-    navigator.geolocation.clearWatch(gpsWatchId);
-    gpsWatchId = null;
-  }
-}
-
-function enableSimFallback() {
-  if (!playerPos) {
-    playerPos = { lat: 38.0049, lng: -121.8058 };
-    if (playerMarker) playerMarker.setLatLng([playerPos.lat, playerPos.lng]);
-  }
-  simMode = true;
-  var btn = document.getElementById('sim-toggle');
-  btn.textContent = 'SIM-WALK: ON';
-  btn.classList.add('active');
-  applyNewPosition(playerPos.lat, playerPos.lng, false);
-}
-
-function applyNewPosition(lat, lng, panMap) {
-  playerPos = { lat: lat, lng: lng };
-  if (playerMarker) playerMarker.setLatLng([lat, lng]);
-  if (panMap && map) map.setView([lat, lng], 16);
+function applyNewPosition() {
+  updateSelfMarker();
+  if (!playerPos) { document.getElementById('sector-info').textContent = 'Acquiring live GPS fix...'; return; }
+  var hex = h3.latLngToCell(playerPos.lat, playerPos.lng, H3_RES);
   broadcastPosition();
-  if (typeof reconScan === 'function') reconScan();
-  renderGrid();
-  if (typeof h3 !== 'undefined') {
-    var myHex = h3.latLngToCell(lat, lng, H3_RES);
-    if (!selectedHex) selectHex(myHex);
-    renderSieges();
+  reconScan();
+  if (!selectedHex || selectedHex !== hex) selectHex(hex);
+}
+
+// SIM-WALK fallback: click the map to move your marker (default spawn Antioch, CA)
+var SIM_WALK_SPAWN = { lat: 38.0049, lng: -121.8058 };
+function toggleSimMode() {
+  simMode = !simMode;
+  document.getElementById('sim-toggle').textContent = simMode ? 'GPS: SIM' : 'GPS: LIVE';
+  if (simMode) {
+    if (gpsWatchId !== null && navigator.geolocation) { navigator.geolocation.clearWatch(gpsWatchId); gpsWatchId = null; }
+    if (!playerPos) playerPos = Object.assign({}, SIM_WALK_SPAWN);
+    log('SIM-WALK: tap the map to move. Tap Center to return.');
+    map.on('click', function(e) { playerPos = { lat: e.latlng.lat, lng: e.latlng.lng }; updateSelfMarker(); applyNewPosition(); });
+    applyNewPosition();
+  } else {
+    map.off('click');
+    log('Live GPS restored.');
+    startGpsTracking();
   }
 }
 
 function centerOnMe() {
-  if (!map) return;
-  if (playerPos) map.setView([playerPos.lat, playerPos.lng], 16);
-  else if (syndicateData.citadelHex && typeof h3 !== 'undefined') {
-    var c = h3.cellToLatLng(syndicateData.citadelHex); map.setView([c[0], c[1]], 16);
-  }
+  if (playerPos && map) map.setView([playerPos.lat, playerPos.lng], 16);
 }
 
-function toggleSimMode() {
-  simMode = !simMode;
-  var btn = document.getElementById('sim-toggle');
-  btn.textContent = simMode ? 'SIM-WALK: ON' : 'GPS: LIVE';
-  btn.classList.toggle('active', simMode);
-  log(simMode ? 'Sim-Walk ON: Tap map to move.' : 'Live GPS ON.');
-  if (simMode) stopGpsTracking();
-  else startGpsTracking();
+function broadcastPosition() {
+  if (!callsign || !playerPos || !rootRef) return;
+  rootRef.child('players/' + callsign).update({ callsign: callsign, syndicate: syndicate, lat: playerPos.lat, lng: playerPos.lng, updatedAt: Date.now() });
 }
 
-// ---- helpers ----
+// ---- shared helpers ----
 function shortHex(h3Index) { return h3Index.slice(-5).toUpperCase(); }
 
 // A structure is offline while under construction (builtAt/onlineAt set)
@@ -123,12 +146,12 @@ function getHexInfo(h3Index) {
   var hash = 0;
   for (var i = 0; i < h3Index.length; i++) hash = ((hash << 5) - hash) + h3Index.charCodeAt(i);
   var resources = ['Tiberium Vein', 'Vespene Vent', 'Salvage Yard', 'Black Market Node'];
-  return { owner: 'NPC', npcPower: (Math.abs(hash) % 4) + 1, resource: resources[Math.abs(hash) % resources.length], isCitadel: false, structure: null, tier: 1, garrison: 0, garrisonMechs: 0 };
+  return { owner: 'NPC', npcPower: (Math.abs(hash) % 4) + 1, resource: resources[Math.abs(hash) % resources.length], isCitadel: false, structure: null, tier: 1, garrison: 0, garrisonMechs: 0, garrisonRpgs: 0 };
 }
 
 function getHexDefense(h3Index, data) {
   var tier = data.tier || 1;
-  var base = data.owner === 'NPC' ? data.npcPower : ((data.garrison || 0) + (data.garrisonMechs || 0) * 2);
+  var base = data.owner === 'NPC' ? data.npcPower : ((data.garrison || 0) + (data.garrisonMechs || 0) * 2 + (data.garrisonRpgs || 0));
   if (data.owner !== 'NPC' && base <= 0) base = 2;
   if (data.isCitadel) base = Math.max(base, 20);
   if (data.structure === 'PRISM' && isOnline(data)) base += (4 * tier);
@@ -170,75 +193,6 @@ function drawLaser(lat1, lng1, lat2, lng2, color) {
 
 function pushFeed(msg) { if (rootRef) rootRef.child('feed').push({ msg: msg, ts: Date.now() }); }
 
-function broadcastPosition() {
-  if (!callsign || !playerPos || !rootRef) return;
-  rootRef.child('players/' + callsign).update({ callsign: callsign, syndicate: syndicate, lat: playerPos.lat, lng: playerPos.lng, updatedAt: Date.now() });
-}
-
-function flashHex(h3Index, color) {
-  if (!hexLayer || typeof h3 === 'undefined') return;
-  var flash = L.polygon(h3.cellToBoundary(h3Index), { color: color || '#ffffff', weight: 3, fillOpacity: 0.55, className: 'capture-flash' }).addTo(hexLayer);
-  setTimeout(function() { hexLayer.removeLayer(flash); }, 1200);
-}
-
-function renderGrid() {
-  if (!hexLayer || !structLayer || typeof h3 === 'undefined') return;
-  hexLayer.clearLayers(); structLayer.clearLayers();
-  var anchor = playerPos || (syndicateData.citadelHex ? { lat: h3.cellToLatLng(syndicateData.citadelHex)[0], lng: h3.cellToLatLng(syndicateData.citadelHex)[1] } : { lat: 38.0049, lng: -121.8058 });
-  var scanRadius = hasBuilding('RADAR') ? (getHighestTier('RADAR') >= 2 ? 6 : 5) : 4;
-  var nearbyHexes = h3.gridDisk(h3.latLngToCell(anchor.lat, anchor.lng, H3_RES), scanRadius);
-
-  nearbyHexes.forEach(function(h3Index) {
-    var data = getHexInfo(h3Index);
-    var color = '#ff3b3b', fillOpacity = 0.14;
-    if (data.isCitadel && data.owner === syndicate) { color = '#ffaa00'; fillOpacity = 0.45; }
-    else if (data.isCitadel) { color = '#d946ef'; fillOpacity = 0.45; }
-    else if (data.owner === syndicate) {
-      color = isHexShielded(h3Index, syndicate) ? '#60a5fa' : '#00f0ff';
-      fillOpacity = 0.28;
-    } else if (data.owner !== 'NPC') { color = '#d946ef'; fillOpacity = 0.28; }
-    if (activeSieges && activeSieges[h3Index]) { fillOpacity = 0.5; color = '#ff3b3b'; }
-    if (h3Index === selectedHex) fillOpacity += 0.22;
-
-    var poly = L.polygon(h3.cellToBoundary(h3Index), { color: color, weight: h3Index === selectedHex ? 3 : 1.5, fillColor: color, fillOpacity: fillOpacity }).addTo(hexLayer);
-    poly.on('click', function(e) { L.DomEvent.stopPropagation(e); selectHex(h3Index); });
-
-    if (data.isCitadel || data.structure || ((data.garrison || 0) > 0 && data.owner !== 'NPC')) {
-      var c = h3.cellToLatLng(h3Index);
-      var tierTag = (data.tier && data.tier > 1) ? ' T' + data.tier : '';
-      var garTag = (data.owner !== 'NPC' && (data.garrison || 0) + (data.garrisonMechs || 0) > 0) ? ' [' + ((data.garrison || 0) + (data.garrisonMechs || 0) * 2) + 'P]' : '';
-      var bInfo = data.structure ? BUILDINGS[data.structure] : null;
-      var constructing = data.onlineAt && data.onlineAt > Date.now();
-      var badge = data.isCitadel ? 'CITADEL' : (constructing ? 'BUILD ' + Math.max(1, Math.ceil((data.onlineAt - Date.now()) / 60000)) + 'm' : ((bInfo ? bInfo.icon : data.structure) + tierTag));
-      badge += garTag;
-      var cls = data.isCitadel ? 'struct-icon refinery' : ('struct-icon ' + (constructing ? 'construction' : (bInfo ? bInfo.cls : '')));
-      var sprite = data.isCitadel ? 'bld-citadel.webp' : (constructing ? null : (bInfo && bInfo.img ? bInfo.img : null));
-      if (!sprite && data.owner !== 'NPC' && (data.garrison || 0) + (data.garrisonMechs || 0) > 0) {
-        sprite = (data.garrisonMechs || 0) > 0 ? 'unit-mech.webp' : 'unit-infantry.webp';
-      }
-      if (sprite) {
-        L.marker([c[0], c[1]], { interactive: false, icon: L.divIcon({ className: '', html: '<div class="struct-sprite" data-asset="' + sprite + '"></div>', iconSize: [56, 56], iconAnchor: [28, 46] }) }).addTo(structLayer);
-      }
-      L.marker([c[0], c[1]], { interactive: false, icon: L.divIcon({ className: '', html: '<div class="' + cls + '">' + badge + '</div>', iconSize: [110, 18], iconAnchor: [55, 9] }) }).addTo(structLayer);
-    }
-  });
-  if (typeof loadFCAssets === 'function') loadFCAssets();
-}
-
-function renderPlayers() {
-  if (!squadLayer) return;
-  squadLayer.clearLayers();
-  Object.values(livePlayers).forEach(function(p) {
-    if (p.callsign === callsign) return;
-    var isAlly = p.syndicate === syndicate;
-    var ref = playerPos || { lat: 0, lng: 0 };
-    var same = Math.abs(p.lat - ref.lat) < 0.0001 && Math.abs(p.lng - ref.lng) < 0.0001;
-    L.circleMarker([same ? p.lat + 0.00018 : p.lat, same ? p.lng + 0.00018 : p.lng], {
-      radius: 8, color: isAlly ? '#00ff88' : '#d946ef', fillColor: isAlly ? '#00ff88' : '#d946ef', fillOpacity: 0.95
-    }).bindTooltip(p.callsign + ' [' + p.syndicate + ']', { permanent: true, direction: 'top' }).addTo(squadLayer);
-  });
-}
-
 function log(msg) { var el = document.getElementById('log'); if (el) el.textContent = '> ' + msg; }
 
 function updateHUD() {
@@ -246,6 +200,7 @@ function updateHUD() {
   document.getElementById('tiberium').textContent = syndicateData.tiberium || 0;
   document.getElementById('squads').textContent = syndicateData.squads || 0;
   document.getElementById('mechs').textContent = syndicateData.mechs || 0;
+  var rEl = document.getElementById('rpgs'); if (rEl) rEl.textContent = syndicateData.rpgs || 0;
   var pEl = document.getElementById('power-val');
   var pStat = document.getElementById('power-stat');
   pEl.textContent = powerStats.used + '/' + powerStats.cap;
