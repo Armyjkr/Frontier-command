@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#05070b"/>
+  <polygon points="256,120 380,192 380,320 256,392 132,320 132,192" fill="none" stroke="#00f0ff" stroke-width="16"/>
+  <text x="256" y="288" font-family="Courier New, monospace" font-size="96" font-weight="bold" fill="#00f0ff" text-anchor="middle">FC</text>
+</svg>
